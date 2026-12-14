@@ -45,8 +45,11 @@ function pickSpreadsheet(cfg: PickerConfig): Promise<string | null> {
       .setAppId(cfg.appId) // the Cloud project number: makes the per-file grant apply to this app
       .setTitle("Pick a spreadsheet to import")
       .setCallback((data: any) => {
-        if (data[g.Response.ACTION] === g.Action.PICKED) resolve(data[g.Response.DOCUMENTS]?.[0]?.[g.Document.ID] ?? null);
-        else if (data[g.Response.ACTION] === g.Action.CANCEL) resolve(null);
+        const action = data[g.Response.ACTION];
+        if (action !== g.Action.PICKED && action !== g.Action.CANCEL) return; // e.g. "loaded"
+        resolve(action === g.Action.PICKED ? data[g.Response.DOCUMENTS]?.[0]?.[g.Document.ID] ?? null : null);
+        // Remove this picker from the page once it's done; a new one is built for every pick.
+        setTimeout(() => picker.dispose(), 0);
       })
       .build();
     picker.setVisible(true);

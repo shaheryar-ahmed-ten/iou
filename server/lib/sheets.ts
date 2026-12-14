@@ -46,6 +46,10 @@ const HEADERS: Record<Field, string[]> = {
   note: ["note", "notes", "description"],
 };
 const REQUIRED: Field[] = ["date", "person", "kind", "amount"];
+// How each column is named in messages to the user.
+const LABELS: Record<Field, string> = {
+  date: "Date", person: "Person", kind: "What happened", amount: "Amount", effect: "Effect on balance", note: "Note",
+};
 
 function findColumns(header: unknown[]): Partial<Record<Field, number>> {
   const cols: Partial<Record<Field, number>> = {};
@@ -109,7 +113,7 @@ export function previewRows(values: unknown[][], existing: Entry[]): { rows: Imp
   const cols = findColumns(values[headerIndex]);
   const missing = REQUIRED.filter(f => cols[f] === undefined);
   if (missing.length) {
-    return { rows: [], error: `The first row of the sheet needs these column names: Date, Person, What happened, Amount. Missing: ${missing.map(f => HEADERS[f][0]).join(", ")}.` };
+    return { rows: [], error: `The first row of the sheet needs these column names: Date, Person, What happened, Amount. Missing: ${missing.map(f => LABELS[f]).join(", ")}.` };
   }
   const data = values.slice(headerIndex + 1);
   const dataRows = data.filter(r => Array.isArray(r) && r.some(c => norm(c)));
