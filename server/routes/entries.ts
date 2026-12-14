@@ -52,7 +52,7 @@ router.get("/export", async (req, res) => {
   for (const e of entries) rows.push([e.date, e.person, KINDS[e.kind]?.label || e.kind, e.amount, (KINDS[e.kind]?.sign || 0) * e.amount, e.note]);
   res.set({
     "Content-Type": "text/csv; charset=utf-8",
-    "Content-Disposition": `attachment; filename="ledger-${new Date().toISOString().slice(0, 10)}.csv"`,
+    "Content-Disposition": `attachment; filename="iou-${new Date().toISOString().slice(0, 10)}.csv"`,
   });
   res.send("﻿" + rows.map(r => r.map(cell).join(",")).join("\r\n"));
 });

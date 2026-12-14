@@ -1,8 +1,8 @@
 # Import from Google Sheets: design notes
 
-How a logged-in user lets the ledger read **one Google Sheet they pick**, and turns its rows into ledger entries. This is the **authorization** side of OAuth: login (see [oauth-google-signin.md](oauth-google-signin.md)) answers "who is this?", while this feature asks Google "may the ledger open this person's file?".
+How a logged-in user lets IOU read **one Google Sheet they pick**, and turns its rows into ledger entries. This is the **authorization** side of OAuth: login (see [oauth-google-signin.md](oauth-google-signin.md)) answers "who is this?", while this feature asks Google "may IOU open this person's file?".
 
-| Permission | Picked by | Access kept | New settings | Data kept by the ledger |
+| Permission | Picked by | Access kept | New settings | Data kept by IOU |
 |---|---|---|---|---|
 | `drive.file`: only files the user picks (non-sensitive scope) | The user, in Google's own Picker | About 1 hour, encrypted, no refresh token | `GOOGLE_API_KEY`, `GOOGLE_PROJECT_NUMBER` | Only the rows the user imports, as normal entries |
 
@@ -35,7 +35,7 @@ Google gives two kinds of consent:
 
 This feature uses both, in the narrowest form Google offers for documents:
 - The consent screen asks for `drive.file`, described as "See, edit, create and delete only the specific Google Drive files you use with this app".
-- Google's **Picker** then lets the user choose one spreadsheet. Only that file becomes visible to the ledger.
+- Google's **Picker** then lets the user choose one spreadsheet. Only that file becomes visible to IOU.
 
 The rest of Drive stays invisible, and a sheet the user didn't pick returns *not found* from Google's API.
 
@@ -203,7 +203,7 @@ const EXTRA_ACCESS = {
 **Design points:**
 - **No account linking or sign-in happens in this mode.** Any Google account the user chooses is fine. It only decides whose Drive they pick from.
 - **`include_granted_scopes=true`** keeps earlier permissions in the same grant (incremental authorization).
-- **No `access_type=offline`**, so Google returns no refresh token and the ledger has nothing long-lived to protect.
+- **No `access_type=offline`**, so Google returns no refresh token and IOU has nothing long-lived to protect.
 - **Errors in this mode go back to the ledger** (`/?error=…`), not the login page, because the user is still logged in.
 
 ---
@@ -284,7 +284,7 @@ sequenceDiagram
 | effect | Effect on balance (Rs), Effect on balance | No (only to settle "Repaid") |
 | note | Note, Notes, Description | No |
 
-The ledger's own **Download CSV** uses exactly these headers, so an export opened in Google Sheets imports back without changes.
+IOU's own **Download CSV** uses exactly these headers, so an export opened in Google Sheets imports back without changes.
 
 | Cell | Accepted | Becomes |
 |---|---|---|
@@ -316,7 +316,7 @@ The ledger's own **Download CSV** uses exactly these headers, so an export opene
 
 **Why encrypted, not just signed?** Signing (used for cookies) only stops tampering. Anyone who could read the database could still *use* a signed token. Encryption makes a copied database row useless without the server's secret.
 
-**Why no refresh token?** A refresh token would let the ledger open the user's picked files at any time, for months. Importing only happens while the user is looking at the page, so a 1-hour token is enough. Google re-approves an existing grant with a quick redirect when it runs out.
+**Why no refresh token?** A refresh token would let IOU open the user's picked files at any time, for months. Importing only happens while the user is looking at the page, so a 1-hour token is enough. Google re-approves an existing grant with a quick redirect when it runs out.
 
 ---
 

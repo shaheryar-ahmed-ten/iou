@@ -36,7 +36,7 @@ async function googleFailed(res: Response, uid: string, e: unknown) {
       return void res.status(400).json({ error: "That file isn't a Google Sheet. Open it in Google Sheets, choose File → Save as Google Sheets, then pick the new copy." });
     }
     if (e.status === 403 || e.status === 404) {
-      return void res.status(400).json({ error: "The ledger can't open that spreadsheet. Pick it again from Google Drive (only sheets you pick are shared)." });
+      return void res.status(400).json({ error: "IOU can't open that spreadsheet. Pick it again from Google Drive (only sheets you pick are shared)." });
     }
     console.error("Google Sheets error:", e.status, e.message);
     return void res.status(502).json({ error: "Google Sheets didn't answer properly. Try again." });
