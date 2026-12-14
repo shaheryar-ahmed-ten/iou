@@ -2,8 +2,9 @@
 import crypto from "node:crypto";
 import { Router, type Request, type Response } from "express";
 import { checkInviteCode, currentUser, encryptSecret, OAUTH_COOKIE, openState, sealState, startSession, sessionCookie, type OAuthState } from "../lib/auth";
-import { callbackUrl, DRIVE_FILE_SCOPE, enabledProviders, finishSignIn, getProvider, SignInCancelled, startSignIn, suggestUsername, type ExtraAccess } from "../lib/oauth";
-import { createUser, findIdentity, findUser, identitiesOf, linkIdentity, saveDriveToken, type User } from "../lib/store";
+import { fetchContacts } from "../lib/contacts";
+import { callbackUrl, CONTACTS_SCOPE, DRIVE_FILE_SCOPE, enabledProviders, finishSignIn, getProvider, SignInCancelled, startSignIn, suggestUsername, type ExtraAccess } from "../lib/oauth";
+import { createUser, findIdentity, findUser, identitiesOf, linkIdentity, saveContacts, saveDriveToken, type User } from "../lib/store";
 import { requestOrigin } from "../middleware";
 
 const router = Router();
@@ -12,12 +13,32 @@ const stateCookie = { httpOnly: true, secure: sessionCookie.secure, sameSite: "l
 const goTo = (res: Response, path: string) => res.redirect(302, path);
 const withError = (page: string, msg: string) => `/${page}?error=${encodeURIComponent(msg)}`;
 // Where to show an error: the sign-up page, the ledger itself (already logged in), or the login page.
-const errorPage = (mode?: OAuthState["mode"]) => (mode === "signup" ? "signup" : mode === "drive" ? "" : "login");
+// Drive access, contact syncing and connecting Google all start on the Settings page, so they return there.
+const errorPage = (mode?: OAuthState["mode"]) => (mode === "signup" ? "signup" : mode === "drive" || mode === "contacts" || mode === "link" ? "settings" : "login");
 
-// Extra Google permissions asked for, per mode. Only "drive" asks for more than sign-in.
+// Extra Google permissions asked for, per mode. Signing in also asks to read contacts (names and
+// phone numbers); the user can untick it on Google's screen and still sign in.
+const WITH_CONTACTS: ExtraAccess = { scopes: [CONTACTS_SCOPE], params: { include_granted_scopes: "true" } };
 const EXTRA_ACCESS: Partial<Record<OAuthState["mode"], ExtraAccess>> = {
+  login: WITH_CONTACTS,
+  signup: WITH_CONTACTS,
+  link: WITH_CONTACTS,
+  contacts: WITH_CONTACTS,
   drive: { scopes: [DRIVE_FILE_SCOPE], params: { include_granted_scopes: "true" } },
 };
+
+/** Copies the user's contacts if they allowed it. Never blocks sign-in: a failure only logs. */
+async function syncContacts(uid: string, grant: { accessToken: string; scopes: string[] }): Promise<number | null> {
+  if (!grant.scopes.includes(CONTACTS_SCOPE)) return null;
+  try {
+    const contacts = await fetchContacts(grant.accessToken);
+    await saveContacts(uid, contacts);
+    return contacts.length;
+  } catch (e) {
+    console.error("Contacts sync error:", (e as Error).message);
+    return null;
+  }
+}
 
 // GET /api/oauth/google/start?mode=login|signup|link|drive[&code=INVITE]
 router.get("/oauth/:provider/start", async (req: Request<{ provider: string }>, res) => {
@@ -33,16 +54,16 @@ router.get("/oauth/:provider/start", async (req: Request<{ provider: string }>, 
   }
 
   const q = req.query as Record<string, string | undefined>;
-  const mode: OAuthState["mode"] = q.mode === "signup" || q.mode === "link" || q.mode === "drive" ? q.mode : "login";
+  const mode: OAuthState["mode"] = q.mode === "signup" || q.mode === "link" || q.mode === "drive" || q.mode === "contacts" ? q.mode : "login";
   const page = errorPage(mode);
   const p = getProvider(provider);
   if (!p) return goTo(res, withError(page, "That sign-in option isn't set up."));
 
-  // "link" (connect Google to this account) and "drive" (allow Google Drive access) need a logged-in user.
+  // "link" (connect Google to this account), "drive" (Google Drive access) and "contacts" (sync contacts) need a logged-in user.
   let linkUser: string | null = null;
-  if (mode === "link" || mode === "drive") {
+  if (mode === "link" || mode === "drive" || mode === "contacts") {
     const user = await currentUser(req);
-    if (!user) return goTo(res, withError("login", mode === "link" ? "Log in first, then connect another sign-in method." : "Log in first, then import from Google Sheets."));
+    if (!user) return goTo(res, withError("login", mode === "link" ? "Log in first, then connect another sign-in method." : mode === "drive" ? "Log in first, then import from Google Sheets." : "Log in first, then sync your contacts."));
     linkUser = user.username.toLowerCase();
   }
   const invited = mode === "signup" && Boolean(process.env.SIGNUP_CODE) && checkInviteCode(q.code);
@@ -102,14 +123,23 @@ router.get("/oauth/:provider/callback", async (req: Request<{ provider: string }
     const user = await currentUser(req);
     if (!user || user.username.toLowerCase() !== st.linkUser) return goTo(res, withError("login", "Log in again, then import from Google Sheets."));
     if (!prof.grant.scopes.includes(DRIVE_FILE_SCOPE)) {
-      return goTo(res, withError("", "To import a sheet, tick the Google Drive box on Google's screen. Only the files you pick are shared."));
+      return goTo(res, withError("settings", "To import a sheet, tick the Google Drive box on Google's screen. Only the files you pick are shared."));
     }
     await saveDriveToken(user.id, {
       token: await encryptSecret(prof.grant.accessToken),
       scope: prof.grant.scopes.join(" "),
       expiresAt: Date.now() + prof.grant.expiresIn * 1000,
     });
-    return goTo(res, "/?import=sheets");
+    return goTo(res, "/settings?import=sheets");
+  }
+
+  // Syncing contacts only: any Google account the user picks is fine (it's their address book to choose).
+  if (st.mode === "contacts") {
+    const user = await currentUser(req);
+    if (!user || user.username.toLowerCase() !== st.linkUser) return goTo(res, withError("login", "Log in again, then sync your contacts."));
+    if (!prof.grant.scopes.includes(CONTACTS_SCOPE)) return goTo(res, withError("settings", "To use your contacts, tick the contacts box on Google's screen."));
+    const n = await syncContacts(user.id, prof.grant);
+    return goTo(res, n === null ? withError("settings", "Couldn't read your Google contacts. Please try again.") : `/settings?contacts=${n}`);
   }
 
   const linked = await findIdentity(provider, prof.sub);
@@ -119,14 +149,16 @@ router.get("/oauth/:provider/callback", async (req: Request<{ provider: string }
     const user = await currentUser(req);
     if (!user || user.username.toLowerCase() !== st.linkUser) return goTo(res, withError("login", "Log in again, then connect the account."));
     if (linked && linked.username.toLowerCase() !== st.linkUser) {
-      return goTo(res, `/?error=${encodeURIComponent(`That ${p.name} account is already used by another ledger account.`)}`);
+      return goTo(res, withError("settings", `That ${p.name} account is already used by another IOU account.`));
     }
     if (!linked) await linkIdentity(provider, prof.sub, user.username);
-    return goTo(res, `/?connected=${provider}`);
+    await syncContacts(user.id, prof.grant);
+    return goTo(res, `/settings?connected=${provider}`);
   }
 
   // Returning user.
   if (linked) {
+    await syncContacts(linked.id, prof.grant);
     await startSession(res, linked);
     return goTo(res, "/");
   }
@@ -146,6 +178,7 @@ router.get("/oauth/:provider/callback", async (req: Request<{ provider: string }
     const winner = await findIdentity(provider, prof.sub); // someone finished the same sign-in a moment earlier
     if (winner) { await startSession(res, winner); return goTo(res, "/"); }
   }
+  await syncContacts(user.id, prof.grant);
   await startSession(res, user);
   goTo(res, "/?welcome=1");
 });

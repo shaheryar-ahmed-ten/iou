@@ -1,10 +1,14 @@
 // All database access. Upstash Redis in production; an in-memory stand-in for local development.
 import { Redis } from "@upstash/redis";
-import type { Entry, WordPair } from "../../shared/types";
+import type { Contact, Entry, WordPair } from "../../shared/types";
 
 const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-const redis = url && token ? new Redis({ url, token }) : null;
+// A bad URL (e.g. "[SENSITIVE]" from `vercel env pull`, which can't download secret values) falls back
+// to memory with a warning rather than crashing the server. http:// is allowed for the local database (docker-compose.yml).
+const urlOk = !!url && /^https?:\/\//.test(url);
+if (url && !urlOk) console.warn("KV_REST_API_URL isn't a URL, so no database is used (data is kept in memory). See README → Local database.");
+const redis = urlOk && token ? new Redis({ url, token }) : null;
 
 export const hasDatabase = Boolean(redis);
 
@@ -141,6 +145,23 @@ export async function getDictionary(uid: string): Promise<WordPair[]> {
 export async function setDictionary(uid: string, pairs: WordPair[]): Promise<WordPair[]> {
   await kv.set(dictKey(uid), JSON.stringify(pairs));
   return pairs;
+}
+
+// ---- Google contacts: names (to recognise who the user means) and phone numbers (WhatsApp links) ----
+// Refreshed each time the user signs in with Google (or presses "Sync contacts"). No token is kept.
+export interface ContactList { contacts: Contact[]; syncedAt: string }
+const contactsKey = (uid: string) => `u:${uid}:contacts`;
+
+export async function saveContacts(uid: string, contacts: Contact[]) {
+  await kv.set(contactsKey(uid), JSON.stringify({ contacts, syncedAt: new Date().toISOString() } satisfies ContactList));
+}
+
+export async function getContacts(uid: string): Promise<ContactList | null> {
+  return parse<ContactList>(await kv.get(contactsKey(uid)));
+}
+
+export async function deleteContacts(uid: string) {
+  await kv.del(contactsKey(uid));
 }
 
 // ---- Google Drive access for "Import from Google Sheets" ----

@@ -1,33 +1,20 @@
-// "Say it": speak or type a sentence, review the drafts it turns into, correct them, then save.
-import { useEffect, useRef, useState, type FormEvent } from "react";
+// "Add an entry": speak or type a sentence, review the drafts it turns into, correct them, then save.
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { KINDS } from "../../../shared/ledger";
-import { applyDictionary, issuesFor, matchKnown, parseUtterance, pickBestTranscript } from "../../../shared/parse";
-import type { Draft, EntryInput, Kind, WordPair } from "../../../shared/types";
+import { applyDictionary, issuesFor, matchPerson, parseUtterance, pickBestTranscript } from "../../../shared/parse";
+import type { Contact, Draft, EntryInput, Kind, WordPair } from "../../../shared/types";
+import PersonPicker from "./PersonPicker";
 import { api, ApiError, today } from "../api";
 import { canRecord, startRecorder, type RecorderSession } from "../recorder";
+import { LANGS, savedLang, type LangKey } from "../voiceLangs";
 
 type ReviewDraft = Draft & { issues: string[] };
-type LangKey = "en" | "us" | "ur";
 type Target = "new" | "fix";
 
-const EXAMPLES = [
-  "Bilal owes me 2,500 for the ground booking",
-  "I borrowed 1,200 from Hamza yesterday for lunch",
-  "Saad paid me back 800 and I owe Usman 300",
-];
-const AI_EXAMPLES = [
-  "Ali still hasn't returned the 500 I gave him for the ball",
-  "Maine Hamza se kal 1200 liye the lunch ke liye",
-];
-const FIX_EXAMPLES = ["Make Hamza's 1300", "It was yesterday", "Remove the second one", "Change the note to petrol"];
+// Example sentences shown in the empty input, one at a time, so people see the different ways to say it.
+const PLACEHOLDERS = ["e.g. Usama owes me 500 for lunch", "e.g. I borrowed 200 from Ahmed", "e.g. I lent 1,000 to John"];
 
-// Which accent model the browser listens with. Desi English is usually heard best by en-IN;
-// some voices do better with en-US, so it's a choice. Urdu needs AI (the basic rules read English).
-const LANGS: Record<LangKey, { code: string; stt: "en" | "ur"; label: string; browserOnly?: boolean; needsAi?: boolean }> = {
-  en: { code: "en-IN", stt: "en", label: "English (Pakistan/India)" },
-  us: { code: "en-US", stt: "en", label: "English (US)", browserOnly: true },
-  ur: { code: "ur-PK", stt: "ur", label: "اردو Urdu", needsAi: true },
-};
+const FIX_EXAMPLES = ["Make Hamza's 1300", "It was yesterday", "Remove the second one", "Change the note to petrol"];
 
 // Speech engines return up to N guesses per phrase. Build whole-sentence candidates:
 // the top guess, then the top guess with one phrase swapped for each of its alternatives.
@@ -58,16 +45,23 @@ function MicIcon() {
 
 interface Props {
   knownPeople: string[];
+  contacts?: Contact[]; // the user's Google contacts: names are matched to these first
   onSave: (list: EntryInput[]) => Promise<{ saved: number; error?: string }>;
+  footer?: ReactNode; // shown under the input while nothing is being reviewed (e.g. "fill in a form instead")
 }
 
-export default function VoiceEntry({ knownPeople, onSave }: Props) {
+export default function VoiceEntry({ knownPeople, contacts = [], onSave, footer }: Props) {
   const [browserSR, setBrowserSR] = useState(false);
   const [whisper, setWhisper] = useState(false); // accurate speech (Whisper) available on the server
   const [whisperDown, setWhisperDown] = useState(false); // failed this visit: use the browser engine instead
   const [recSecs, setRecSecs] = useState(0);
   const [ai, setAi] = useState<boolean | null>(null); // null = checking, false = off, true = on
-  const [lang, setLang] = useState<LangKey>("en");
+  const [lang] = useState<LangKey>(savedLang); // chosen on the Settings page
+  const [hintIdx, setHintIdx] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setHintIdx(i => (i + 1) % PLACEHOLDERS.length), 3500);
+    return () => clearInterval(t);
+  }, []);
   const [listening, setListening] = useState<Target | null>(null); // null | "new" | "fix"
   const [text, setText] = useState("");
   const [fix, setFix] = useState("");
@@ -88,7 +82,6 @@ export default function VoiceEntry({ knownPeople, onSave }: Props) {
 
   useEffect(() => {
     setBrowserSR(Boolean(window.SpeechRecognition || window.webkitSpeechRecognition));
-    try { const l = localStorage.getItem("ledger-voice-lang"); if (l && l in LANGS) setLang(l as LangKey); } catch { /* storage blocked */ }
     api<{ pairs: WordPair[] }>("/api/dictionary").then(d => setDict(d.pairs || [])).catch(() => {});
     api<{ enabled: boolean; whisper: boolean }>("/api/parse").then(d => {
       setAi(Boolean(d.enabled));
@@ -99,26 +92,20 @@ export default function VoiceEntry({ knownPeople, onSave }: Props) {
 
   const useWhisper = whisper && !whisperDown;
   const supported = useWhisper || browserSR;
-  const langOptions = (Object.entries(LANGS) as [LangKey, (typeof LANGS)[LangKey]][]).filter(([, v]) => (!v.needsAi || ai) && !(v.browserOnly && useWhisper));
-
-  function chooseLang(l: LangKey) {
-    setLang(l);
-    try { localStorage.setItem("ledger-voice-lang", l); } catch { /* storage blocked */ }
-  }
 
   async function askAi(body: { text: string; alternatives?: string[]; drafts?: Draft[] }): Promise<Draft[]> {
     const data = await api<{ entries: Draft[] }>("/api/parse", { method: "POST", json: { ...body, today: today(), knownPeople } });
-    return data.entries.map(e => ({ ...e, person: matchKnown(e.person, knownPeople) }));
+    return data.entries.map(e => ({ ...e, person: matchPerson(e.person, knownPeople, contacts) }));
   }
 
   function rulesParse(s: string): Draft[] {
-    return parseUtterance(s, { today: today(), knownPeople }).map(({ issues: _i, raw: _r, ...d }) => d);
+    return parseUtterance(s, { today: today(), knownPeople, contacts }).map(({ issues: _i, raw: _r, ...d }) => d);
   }
 
   // Pick the guess that reads most like a ledger entry, and keep the others as one-tap options.
   function reviewHeard(candidates: string[]) {
     const fixedToOriginal = new Map(candidates.map(c => [applyDictionary(c, dict).text, c]));
-    const best = pickBestTranscript([...fixedToOriginal.keys()], { today: today(), knownPeople });
+    const best = pickBestTranscript([...fixedToOriginal.keys()], { today: today(), knownPeople, contacts });
     review((best && fixedToOriginal.get(best.text)) || candidates[0], candidates);
   }
 
@@ -335,52 +322,31 @@ export default function VoiceEntry({ knownPeople, onSave }: Props) {
   const live = (v: string, who: Target) => (listening === who ? `${v} ${interim}`.trim() : v);
 
   return (
-    <section className="panel voice" aria-labelledby="voice-h">
-      <div className="voice-head">
-        <div>
-          <h2 id="voice-h">Say it {ai && <span className="badge">AI</span>}{useWhisper && <span className="badge" title="Speech is transcribed by Whisper">Accurate speech</span>}</h2>
-          <p className="hint">
-            {ai ? "Say what happened in English or Urdu. AI turns it into entries; you check them before anything is saved."
-              : "Tell it what happened in plain English. You'll check each entry before it's saved."}
-          </p>
-        </div>
-        {supported && !drafts && (
-          <button type="button" className={`mic${listening === "new" ? " on" : ""}`} disabled={busy || listening === "fix"}
-            onClick={listening === "new" ? stopListening : () => startListening("new")}
-            aria-pressed={listening === "new"} aria-label={listening === "new" ? "Stop listening" : "Start speaking"}>
-            <MicIcon /><span>{listening === "new" ? "Stop" : "Speak"}</span>
-          </button>
-        )}
-      </div>
-
-      {supported && !drafts && langOptions.length > 1 && (
-        <div className="langs" role="radiogroup" aria-label="Microphone language">
-          {langOptions.map(([k, v]) => (
-            <label key={k}><input type="radio" name="voice-lang" id={`lang-${k}`} checked={lang === k || (useWhisper && lang === "us" && k === "en")} onChange={() => chooseLang(k)} disabled={Boolean(listening)} /><span>{v.label}</span></label>
-          ))}
-        </div>
-      )}
-
+    <section className="card add" aria-label="Add an entry">
       {!drafts && (
-        <form className="say" onSubmit={(e: FormEvent) => { e.preventDefault(); review(text); }}>
-          <label htmlFor="say-text" className="sr">What happened</label>
-          <input id="say-text" type="text" value={live(text, "new")} onChange={e => setText(e.target.value)}
-            placeholder={listening ? (useWhisper ? `Listening… ${Math.floor(recSecs)}s. Stops when you pause, or tap Stop` : "Listening…") : supported ? "Tap Speak, or type: Bilal owes me 2500 for petrol" : "Type: Bilal owes me 2500 for petrol"}
-            readOnly={Boolean(listening)} autoComplete="off" />
-          <button type="submit" disabled={Boolean(listening) || !text.trim() || busy}>{thinking ? "Thinking…" : "Review"}</button>
-        </form>
+        <>
+          <form className="addbar" onSubmit={(e: FormEvent) => { e.preventDefault(); review(text); }}>
+            <label htmlFor="say-text" className="sr">What happened</label>
+            <input id="say-text" type="text" value={live(text, "new")} onChange={e => setText(e.target.value)}
+              placeholder={listening ? (useWhisper ? `Listening… ${Math.floor(recSecs)}s. Tap the mic when you're done` : "Listening…") : PLACEHOLDERS[hintIdx]}
+              readOnly={Boolean(listening)} autoComplete="off" />
+            {supported && (
+              <button type="button" className={`mic-round${listening === "new" ? " on" : ""}`} disabled={busy}
+                onClick={listening === "new" ? stopListening : () => startListening("new")}
+                aria-pressed={listening === "new"} aria-label={listening === "new" ? "Stop listening" : "Speak instead of typing"} title={listening === "new" ? "Stop" : "Speak"}>
+                <MicIcon />
+              </button>
+            )}
+            <button type="submit" className="primary" disabled={Boolean(listening) || !text.trim() || busy}>{thinking ? "Reading…" : "Next"}</button>
+          </form>
+          <p className="hint">{supported ? "Type or tap the mic and say what happened, in English or Urdu. You'll check it before it's saved." : "Type what happened. You'll check it before it's saved."}</p>
+          {footer}
+        </>
       )}
-
-      {!drafts && !text && !listening && !thinking && (
-        <ul className="examples" aria-label="Examples">
-          {[...EXAMPLES, ...(ai ? AI_EXAMPLES : [])].map(x => <li key={x}><button type="button" className="chip" onClick={() => { setText(x); review(x); }}>“{x}”</button></li>)}
-        </ul>
-      )}
-      {!supported && <p className="hint">Voice input works in Chrome, Edge and Safari. In this browser, type the sentence instead.</p>}
 
       {drafts && (
         <div className="review">
-          <p className="heard"><span className="label">Heard</span> “{text}” <span className={`src ${source}`}>{source === "ai" ? "Understood by AI" : "Basic understanding"}</span></p>
+          <p className="heard"><span className="label">You said</span> “{text}”</p>
           {applied.length > 0 && (
             <p className="hint">Fixed with your word list: {applied.map(a => `“${a.heard}” → “${a.meant}”`).join(", ")}</p>
           )}
@@ -402,7 +368,7 @@ export default function VoiceEntry({ knownPeople, onSave }: Props) {
                       {(Object.keys(KINDS) as Kind[]).map(k => <option key={k} value={k}>{KINDS[k].label}</option>)}
                     </select></div>
                   <div className="field"><label htmlFor={`d${i}-person`}>Person</label>
-                    <input id={`d${i}-person`} type="text" list="people-list" value={d.person} maxLength={60} onChange={e => update(i, "person", e.target.value)} aria-invalid={!d.person} /></div>
+                    <PersonPicker id={`d${i}-person`} value={d.person} onChange={v => update(i, "person", v)} invalid={!d.person} people={knownPeople} contacts={contacts} placeholder="Pick a contact or type a name" /></div>
                   <div className="field"><label htmlFor={`d${i}-amount`}>Amount (Rs)</label>
                     <input id={`d${i}-amount`} type="number" min="1" step="1" inputMode="numeric" value={d.amount ?? ""} onChange={e => update(i, "amount", e.target.value)} aria-invalid={!(Number(d.amount) > 0)} /></div>
                   <div className="field"><label htmlFor={`d${i}-date`}>Date</label>
@@ -454,25 +420,6 @@ export default function VoiceEntry({ knownPeople, onSave }: Props) {
       )}
       <p className={`msg${msg.err ? " err" : ""}`} aria-live="polite">{thinking && !msg.text ? "Thinking…" : msg.text}</p>
 
-      <details className="wordlist">
-        <summary>Word list{dict.length ? ` (${dict.length})` : ""}: fix words the mic keeps mishearing</summary>
-        <p className="hint">When the mic hears the word on the left, the app reads it as the word on the right. Names work too, e.g. “Bill all” → “Bilal”.</p>
-        <form className="pair-form" onSubmit={e => { e.preventDefault(); addPair(newHeard, newMeant); setNewHeard(""); setNewMeant(""); }}>
-          <div className="field"><label htmlFor="wl-heard">It hears</label>
-            <input id="wl-heard" type="text" value={newHeard} maxLength={40} placeholder="holds" onChange={e => setNewHeard(e.target.value)} /></div>
-          <div className="field"><label htmlFor="wl-meant">I said</label>
-            <input id="wl-meant" type="text" value={newMeant} maxLength={40} placeholder="owes" onChange={e => setNewMeant(e.target.value)} /></div>
-          <button type="submit" disabled={!newHeard.trim() || !newMeant.trim()}>Add</button>
-        </form>
-        {dict.length > 0 ? (
-          <ul className="pairs">
-            {dict.map(p => (
-              <li key={p.heard}><span>“{p.heard}” → “{p.meant}”</span>
-                <button type="button" className="mini" onClick={() => removePair(p.heard)}>Remove</button></li>
-            ))}
-          </ul>
-        ) : <p className="hint">No words yet. Add one here, or tap “Always read …” when the app flags a misheard word.</p>}
-      </details>
     </section>
   );
 }

@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import type { Provider } from "../../../shared/types";
 import { api } from "../api";
+import { Brand, GoogleIcon } from "../components/Brand";
 
 export default function AuthPage({ mode }: { mode: "login" | "signup" }) {
   const signup = mode === "signup";
@@ -43,10 +44,12 @@ export default function AuthPage({ mode }: { mode: "login" | "signup" }) {
 
   return (
     <main className="login">
-      <form onSubmit={submit} noValidate>
+      <div className="auth">
+      <Brand />
+      <form className="auth-card" onSubmit={submit} noValidate>
         <div>
-          <h1>Lena Dena Ledger</h1>
-          <p className="sub">{signup ? "Create an account to keep track of who owes you, and who you owe." : "Log in to your ledger."}</p>
+          <h1>{signup ? "Create your account" : "Welcome back"}</h1>
+          <p className="sub">{signup ? "Keep track of who owes you, and who you owe." : "Log in to see who owes you, and who you owe."}</p>
         </div>
         {signup && needsCode && (
           <div className="field">
@@ -61,7 +64,7 @@ export default function AuthPage({ mode }: { mode: "login" | "signup" }) {
               <a key={p.key} className={`btn social-btn${codeMissing ? " off" : ""}`} aria-disabled={codeMissing}
                 href={`/api/oauth/${p.key}/start?mode=${signup ? "signup" : "login"}${signup && code.trim() ? `&code=${encodeURIComponent(code.trim())}` : ""}`}
                 onClick={e => { if (codeMissing) { e.preventDefault(); setError("Enter the invite code first."); } }}>
-                Continue with {p.name}
+                {p.key === "google" && <GoogleIcon />}<span>Continue with {p.name}</span>
               </a>
             ))}
             <div className="or" role="separator"><span>or use a username</span></div>
@@ -87,12 +90,13 @@ export default function AuthPage({ mode }: { mode: "login" | "signup" }) {
         <button className="primary" type="submit" disabled={busy || !username || !password}>
           {busy ? (signup ? "Creating account…" : "Logging in…") : signup ? "Create account" : "Log in"}
         </button>
-        <p className="msg err" aria-live="polite">{error}</p>
+        {error && <p className="msg err" role="alert">{error}</p>}
         <p className="switch">
           {signup ? <>Already have an account? <Link to="/login">Log in</Link></> : <>New here? <Link to="/signup">Create an account</Link></>}
         </p>
-        <p className="switch"><Link to="/privacy">Privacy</Link></p>
       </form>
+      <p className="auth-foot"><Link to="/privacy">Privacy</Link></p>
+      </div>
     </main>
   );
 }

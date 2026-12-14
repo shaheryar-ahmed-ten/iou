@@ -26,7 +26,7 @@ export function aiConfig(): (ApiConfig & { name: string }) | null {
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
-function systemPrompt(today: string, knownPeople: string[]): string {
+function systemPrompt(today: string, knownPeople: string[], contacts: string[] = []): string {
   const [y, m, d] = today.split("-").map(Number);
   const weekday = DAY_NAMES[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
   return `You turn what a user in Karachi says about money between them and friends into ledger entries.
@@ -38,7 +38,9 @@ Each entry has:
   "borrowed" = the user took/borrowed money; the user now owes them ("I owe Hamza 1200", "Hamza se 1200 liye", "Hamza paid for my lunch")
   "received" = the other person paid the user back ("Bilal returned 1000", "Bilal ne 1000 wapis kar diye")
   "paid"     = the user paid the other person back ("I returned Saad's 800", "maine Saad ko 800 wapis diye")
-- person: the other person's name, Title Case. If it sounds like one of these existing names, use that exact spelling: ${knownPeople.length ? knownPeople.join(", ") : "(none yet)"}
+- person: the other person's name, Title Case.${contacts.length ? `
+  FIRST choice: if it sounds like one of the user's saved contacts, use that contact's exact full name: ${contacts.join(", ")}` : ""}
+  ${contacts.length ? "Otherwise, if" : "If"} it sounds like one of these existing ledger names, use that exact spelling: ${knownPeople.length ? knownPeople.join(", ") : "(none yet)"}
 - amount: whole number of Pakistani rupees ("2k" = 2000, "1.5 lakh" = 150000, "dhai hazaar" = 2500, "sawa sau" = 125)
 - date: YYYY-MM-DD. Today is ${today} (${weekday}). "yesterday"/"kal" (past tense) = the day before today. Use today if no date is said.
 - note: short reason in English, lowercase, e.g. "ground booking", "lunch" ("" if none)
@@ -113,11 +115,11 @@ export function sanitize(raw: any, today: string): AiDraft[] {
   });
 }
 
-export async function aiParse(opts: { text: string; today: string; knownPeople: string[]; drafts: Partial<Draft>[] | null; alternatives?: string[] }): Promise<AiDraft[]> {
+export async function aiParse(opts: { text: string; today: string; knownPeople: string[]; contacts?: string[]; drafts: Partial<Draft>[] | null; alternatives?: string[] }): Promise<AiDraft[]> {
   const cfg = aiConfig();
   if (!cfg) throw new AppError("AI isn't set up.", "not_configured");
-  const { text, today, knownPeople, drafts, alternatives = [] } = opts;
-  const messages: Message[] = [{ role: "system", content: systemPrompt(today, knownPeople) }];
+  const { text, today, knownPeople, contacts = [], drafts, alternatives = [] } = opts;
+  const messages: Message[] = [{ role: "system", content: systemPrompt(today, knownPeople, contacts) }];
   if (drafts) messages.push({ role: "system", content: correctionPrompt(drafts) });
   const others = alternatives.filter(a => a && a !== text);
   messages.push({

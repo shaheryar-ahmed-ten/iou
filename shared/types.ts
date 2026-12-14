@@ -14,6 +14,13 @@ export interface Entry {
   updatedAt?: string;
 }
 
+/** Someone from the user's Google contacts: name and phone numbers only (no emails, addresses, etc.). */
+export interface Contact {
+  name: string; // display name, e.g. "Usama Khan"
+  aliases?: string[]; // first name and nicknames, e.g. ["Usama", "Sami"]
+  phones?: string[]; // international digits for WhatsApp links, mobile first, e.g. ["923001234567"]
+}
+
 /** What the client sends to create or edit an entry. */
 export type EntryInput = Pick<Entry, "person" | "amount" | "kind" | "note" | "date">;
 

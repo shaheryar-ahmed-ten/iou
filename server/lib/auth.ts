@@ -98,7 +98,7 @@ export function checkPassword(p: unknown): { value: string } | { error: string }
 // AES-256-GCM with a key derived from the session secret, so no extra setting is needed.
 // Signing (above) stops tampering; encryption also stops anyone reading the database from using the token.
 async function encryptionKey(): Promise<Buffer> {
-  return Buffer.from(crypto.hkdfSync("sha256", await secret(), "lena-dena-ledger", "stored-token-encryption", 32));
+  return Buffer.from(crypto.hkdfSync("sha256", await secret(), "iou", "stored-token-encryption", 32));
 }
 
 export async function encryptSecret(plain: string): Promise<string> {
@@ -131,9 +131,9 @@ export interface OAuthState {
   state: string;
   nonce: string;
   verifier: string;
-  mode: "login" | "signup" | "link" | "drive";
+  mode: "login" | "signup" | "link" | "drive" | "contacts";
   invited: boolean;
-  linkUser: string | null; // the logged-in user who started a "link" or "drive" round trip
+  linkUser: string | null; // the logged-in user who started a "link", "drive" or "contacts" round trip
   redirectUri: string;
   exp?: number;
 }

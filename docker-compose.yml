@@ -1,0 +1,28 @@
+# Local database for development: Redis, plus serverless-redis-http (SRH), which speaks the same
+# HTTP API as Upstash so the app's @upstash/redis client works unchanged.
+# Start: npm run db:up   Stop: npm run db:down   (data survives restarts in the "redis-data" volume)
+# .env.local then needs:
+#   KV_REST_API_URL=http://localhost:8079
+#   KV_REST_API_TOKEN=local-dev-token
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+
+  redis-http:
+    image: hiett/serverless-redis-http:latest
+    environment:
+      SRH_MODE: env
+      SRH_TOKEN: local-dev-token # local only, not a secret
+      SRH_CONNECTION_STRING: redis://redis:6379
+    ports:
+      - "127.0.0.1:8079:80"
+    depends_on:
+      - redis
+    restart: unless-stopped
+
+volumes:
+  redis-data:

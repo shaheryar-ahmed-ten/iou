@@ -33,6 +33,35 @@ export function balances(entries: { person: string; kind: Kind; amount: number }
   return map;
 }
 
+/** Everything between the user and one person, with a running balance (positive = they owe the user). */
+export interface Statement<E> {
+  lent: number; // the user gave them
+  received: number; // they paid the user back
+  borrowed: number; // the user took from them
+  paid: number; // the user paid them back
+  theyOwe: number; // lent - received (what's still out on loan to them)
+  youOwe: number; // borrowed - paid (what the user still has to return)
+  net: number; // theyOwe - youOwe: > 0 they owe the user overall, < 0 the user owes them
+  rows: { entry: E; balance: number }[]; // oldest first
+}
+
+export function statement<E extends { person: string; kind: Kind; amount: number; date: string; createdAt?: string }>(entries: E[], key: string): Statement<E> {
+  const mine = entries
+    .filter(e => personKey(e.person) === key)
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || "").localeCompare(b.createdAt || ""));
+  const t = { lent: 0, received: 0, borrowed: 0, paid: 0 };
+  let running = 0;
+  const rows = mine.map(entry => {
+    const amt = Number(entry.amount) || 0;
+    t[entry.kind] += amt;
+    running += (KINDS[entry.kind]?.sign || 0) * amt;
+    return { entry, balance: running };
+  });
+  const theyOwe = t.lent - t.received;
+  const youOwe = t.borrowed - t.paid;
+  return { ...t, theyOwe, youOwe, net: theyOwe - youOwe, rows };
+}
+
 export function validateEntry(body: any): { value: EntryInput; error?: undefined } | { error: string; value?: undefined } {
   const person = String(body?.person ?? "").trim().replace(/\s+/g, " ");
   const amount = Math.round(Number(body?.amount));

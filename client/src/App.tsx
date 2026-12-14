@@ -5,10 +5,11 @@ import { api } from "./api";
 import AuthPage from "./pages/AuthPage";
 import LedgerPage from "./pages/LedgerPage";
 import PrivacyPage from "./pages/PrivacyPage";
+import SettingsPage from "./pages/SettingsPage";
 
 type Me = { username: string } | null | undefined; // undefined = still checking
 
-const TITLES: Record<string, string> = { "/login": "Log in · Lena Dena Ledger", "/signup": "Sign up · Lena Dena Ledger", "/privacy": "Privacy · Lena Dena Ledger" };
+const TITLES: Record<string, string> = { "/login": "Log in · IOU", "/signup": "Sign up · IOU", "/privacy": "Privacy · IOU", "/settings": "Settings · IOU" };
 
 export default function App() {
   const [me, setMe] = useState<Me>(undefined);
@@ -20,7 +21,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    document.title = TITLES[location.pathname] || "Lena Dena Ledger";
+    document.title = TITLES[location.pathname] || "IOU";
   }, [location.pathname]);
 
   if (me === undefined && location.pathname !== "/privacy") {
@@ -30,6 +31,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/" element={me ? <LedgerPage username={me.username} /> : <Navigate to={`/login${location.search}`} replace />} />
+      <Route path="/settings" element={me ? <SettingsPage username={me.username} /> : <Navigate to="/login" replace />} />
       <Route path="/login" element={me ? <Navigate to="/" replace /> : <AuthPage mode="login" />} />
       <Route path="/signup" element={me ? <Navigate to="/" replace /> : <AuthPage mode="signup" />} />
       <Route path="/privacy" element={<PrivacyPage />} />

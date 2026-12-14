@@ -11,6 +11,7 @@ import voiceRoutes from "./routes/voice";
 import legacyRoutes from "./routes/legacy";
 import oauthRoutes from "./routes/oauth";
 import googleRoutes from "./routes/google";
+import contactRoutes from "./routes/contacts";
 
 const app = express();
 app.set("trust proxy", true); // behind Vercel's proxy: use the real protocol and host
@@ -19,7 +20,7 @@ app.use(cookieParser());
 app.use(express.json({ limit: "100kb" }));
 
 const api = express.Router();
-api.use(authRoutes, entryRoutes, dictionaryRoutes, voiceRoutes, legacyRoutes, oauthRoutes, googleRoutes);
+api.use(authRoutes, entryRoutes, dictionaryRoutes, voiceRoutes, legacyRoutes, oauthRoutes, googleRoutes, contactRoutes);
 api.use((_req, res) => void res.status(404).json({ error: "Not found." }));
 app.use("/api", api);
 

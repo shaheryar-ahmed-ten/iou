@@ -120,7 +120,7 @@ export default function SheetImport({ autoStart, onImported }: { autoStart: bool
       await api("/api/google/disconnect", { method: "POST" });
       setStatus(s => s && { ...s, connected: false });
       setPreview(null);
-      setMsg({ text: "Google Drive is disconnected. The ledger can no longer open your sheets.", err: false });
+      setMsg({ text: "Google Drive is disconnected. IOU can no longer open your sheets.", err: false });
     } catch (e) {
       failed(e);
     }
@@ -143,13 +143,13 @@ export default function SheetImport({ autoStart, onImported }: { autoStart: bool
   const bad = rows.filter(r => r.error).length;
 
   return (
-    <section className="panel" aria-labelledby="sheets-h">
+    <section className="card set" aria-labelledby="sheets-h">
       <h2 id="sheets-h">Import from Google Sheets</h2>
       {!preview ? (
         <>
           <p className="hint">
-            Pick one spreadsheet from your Google Drive. The ledger can open only the files you pick. The first row needs the
-            columns Date, Person, What happened and Amount (Note is optional). A CSV downloaded from this ledger and opened in
+            Pick one spreadsheet from your Google Drive. IOU can open only the files you pick. The first row needs the
+            columns Date, Person, What happened and Amount (Note is optional). A CSV downloaded from IOU and opened in
             Google Sheets works as it is.
           </p>
           <div className="sheet-actions">

@@ -1,4 +1,4 @@
-# Lena Dena Ledger
+# IOU
 
 A money ledger for you and your friends: who owes you, who you owe, per-person balances, one-tap "settle up", edit/delete, voice entry (Whisper + AI), CSV export, import from Google Sheets, accounts with Google sign-in.
 
@@ -47,12 +47,25 @@ npm run dev
 
 Open http://localhost:5173. `npm run dev` starts two things: the Express API on port 3001 and Vite on port 5173 (Vite forwards `/api` calls to Express). Without the Redis variables, data is kept in memory and disappears when the server restarts.
 
-To use your real settings locally, `npx vercel env pull .env.local`, then run with them loaded, e.g. in PowerShell:
+To use your real settings locally, put them in `.env.local` (copy `.env.example`, or `npx vercel env pull .env.local`). The local server loads that file at startup; variables already set in your shell take priority. `vercel env pull` fetches the **Development** environment by default, so a variable set only for Production won't be in it: tick Development for it in Vercel, or add it to `.env.local` by hand. Variables marked Sensitive in Vercel are pulled as the text `[SENSITIVE]`: paste their real values in by hand. If you pull Production, also set `APP_URL=http://localhost:5173` and delete the `VERCEL*` lines, which make the server act as if it were on Vercel. For Google sign-in locally, also add `http://localhost:5173/api/oauth/google/callback` as an authorized redirect URI on the Google client.
+
+### Local database
+
+Local development uses its own Redis in Docker, kept apart from production. [docker-compose.yml](docker-compose.yml) runs Redis plus [serverless-redis-http](https://github.com/hiett/serverless-redis-http), which speaks Upstash's HTTP API, so the app code is the same as in production.
 
 ```
-Get-Content .env.local | ForEach-Object { if ($_ -match '^(\w+)="?(.*?)"?$') { Set-Item "env:$($matches[1])" $matches[2] } }
-npm run dev
+npm run db:up      # start (needs Docker Desktop running); data persists between restarts
+npm run db:down    # stop
 ```
+
+with these lines in `.env.local` (also in `.env.example`):
+
+```
+KV_REST_API_URL=http://localhost:8079
+KV_REST_API_TOKEN=local-dev-token
+```
+
+To wipe local data: `docker compose down -v`.
 
 Other scripts: `npm run build` (React → `dist/`), `npm start` (build, then one Express server on port 3001 serving both the pages and the API), `npm run typecheck` (TypeScript checks for server and client).
 
@@ -69,7 +82,7 @@ npx vercel --prod
 | Name | Required | What it is |
 | --- | --- | --- |
 | `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Yes, on Vercel | Added automatically when you connect Upstash Redis |
-| `APP_URL` | For Google sign-in | Your main address, e.g. `https://lena-dena-ledger.vercel.app` |
+| `APP_URL` | For Google sign-in | Your main address, e.g. `https://iouapp.vercel.app` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | For Google sign-in | From Google Auth Platform → Clients |
 | `GOOGLE_API_KEY`, `GOOGLE_PROJECT_NUMBER` | For importing from Google Sheets | A browser API key for the Google Picker, and the Cloud project number (see below) |
 | `GROQ_API_KEY` | For AI + accurate speech | Free key from console.groq.com/keys |
@@ -78,14 +91,14 @@ npx vercel --prod
 | `LEDGER_PASSCODE` | No | Only for importing the old single-passcode ledger into an account |
 | `AI_MODEL`, `STT_MODEL` | No | Choose specific Groq models (the app switches automatically if one is retired) |
 
-Google needs this redirect URI registered: `https://lena-dena-ledger.vercel.app/api/oauth/google/callback`.
+Google needs this redirect URI registered: `https://iouapp.vercel.app/api/oauth/google/callback`.
 
 ### Import from Google Sheets (optional)
 
 Uses the same Google client as sign-in. The panel appears only when both variables below are set. In the same Google Cloud project:
 
 1. **APIs & Services → Library:** enable **Google Drive API**, **Google Sheets API** and **Google Picker API**.
-2. **APIs & Services → Credentials → Create credentials → API key.** Restrict it to the *Google Picker API*, and to the websites `http://localhost:5173/*` and `https://lena-dena-ledger.vercel.app/*`. Put it in `GOOGLE_API_KEY`.
+2. **APIs & Services → Credentials → Create credentials → API key.** Restrict it to the *Google Picker API*, and to the websites `http://localhost:5173/*` and `https://iouapp.vercel.app/*`. Put it in `GOOGLE_API_KEY`.
 3. **Project number** (Cloud console home → Project info) → `GOOGLE_PROJECT_NUMBER`.
 4. **Google Auth Platform → Data Access → Add or remove scopes:** add `https://www.googleapis.com/auth/drive.file`. It's a non-sensitive scope, so Google needs no extra review.
 

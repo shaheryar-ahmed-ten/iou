@@ -3,7 +3,8 @@ import { Router } from "express";
 import multer from "multer";
 import { aiConfig, aiParse } from "../lib/ai";
 import { AppError } from "../lib/errors";
-import { getDictionary, useAiBudget } from "../lib/store";
+import { getContacts, getDictionary, useAiBudget } from "../lib/store";
+import { contactsMentioned } from "../../shared/parse";
 import { sttConfig, transcribe } from "../lib/stt";
 import { me, requireUser } from "../middleware";
 
@@ -38,13 +39,18 @@ router.post("/parse", async (req, res) => {
   const today = /^\d{4}-\d{2}-\d{2}$/.test(b.today) ? b.today : new Date().toISOString().slice(0, 10);
   const strings = (v: unknown, max: number, len: number) =>
     Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, max).map(x => x.trim().slice(0, len)) : [];
+  const alternatives = strings(b.alternatives, 5, 1000);
+  // Only contacts that sound like a word in what was said go to the AI, not the whole address book.
+  const all = (await getContacts(me(req).id).catch(() => null))?.contacts || [];
+  const contacts = contactsMentioned([text, ...alternatives], all).map(c => c.name);
   try {
     const entries = await aiParse({
       text,
       today,
       knownPeople: strings(b.knownPeople, 200, 60),
+      contacts,
       drafts: Array.isArray(b.drafts) ? b.drafts.slice(0, 20) : null,
-      alternatives: strings(b.alternatives, 5, 1000),
+      alternatives,
     });
     res.json({ entries });
   } catch (e) {

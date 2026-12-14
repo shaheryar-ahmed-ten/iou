@@ -1,15 +1,17 @@
 {
-  "name": "lena-dena-ledger",
+  "name": "iou",
   "version": "2.0.0",
   "private": true,
-  "description": "Money ledger: React (Vite) frontend + Express API, TypeScript, deployed on Vercel.",
+  "description": "IOU, a money ledger: React (Vite) frontend + Express API, TypeScript, deployed on Vercel.",
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:server": "tsx watch server/index.ts",
     "dev:client": "vite",
     "build": "vite build",
     "start": "vite build && tsx server/index.ts",
-    "typecheck": "tsc -p tsconfig.json && tsc -p client/tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json && tsc -p client/tsconfig.json",
+    "db:up": "docker compose up -d",
+    "db:down": "docker compose down"
   },
   "engines": {
     "node": ">=20"

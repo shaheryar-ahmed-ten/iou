@@ -6,7 +6,7 @@
 //   "I borrowed 1200 from Hamza yesterday for lunch" -> borrowed 1200 from Hamza
 //   "Bilal paid me back 1000 and I owe Saad 300"     -> two drafts
 
-import type { Draft, Kind, WordPair } from "./types";
+import type { Contact, Draft, Kind, WordPair } from "./types";
 
 const UNITS: Record<string, number> = {
   zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
@@ -193,6 +193,80 @@ export function matchKnown(name: string, known: string[]): string {
   return close.length && (close.length === 1 || close[0].d < close[1].d) ? close[0].k : name;
 }
 
+const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
+const spellLimit = (s: string) => (s.length >= 7 ? 2 : s.length >= 4 ? 1 : 0);
+
+/** The words a contact can be called by: full name, first name, nicknames. */
+function contactKeys(c: Contact): string[] {
+  const full = norm(c.name);
+  return [...new Set([full, full.split(" ")[0], ...(c.aliases || []).map(norm)].filter(Boolean))];
+}
+
+/** Picks one contact from several candidates, or null if it can't tell them apart. */
+function pickOne(cands: Contact[], known: string[]): Contact | null {
+  const uniq = [...new Map(cands.map(c => [norm(c.name), c])).values()];
+  if (uniq.length === 1) return uniq[0];
+  // Two "Usama"s in the contacts: the one already in the ledger is the likelier one.
+  const inLedger = uniq.filter(c => known.some(k => norm(k) === norm(c.name)));
+  return inLedger.length === 1 ? inLedger[0] : null;
+}
+
+/**
+ * The name to use for a spoken name, in priority order:
+ *   1. the user's Google contacts (full name, first name or nickname; then a close spelling),
+ *   2. people already in the ledger (matchKnown),
+ *   3. the name as heard.
+ * When several contacts fit equally well, it falls through to 2 and 3 rather than guess.
+ */
+export function matchPerson(name: string, known: string[], contacts: Contact[] = []): string {
+  if (!name || !contacts.length) return matchKnown(name, known);
+  const low = norm(name);
+  const exactFull = contacts.filter(c => norm(c.name) === low);
+  if (exactFull.length) return (pickOne(exactFull, known) || exactFull[0]).name;
+  const byKey = contacts.filter(c => contactKeys(c).includes(low));
+  if (byKey.length) {
+    const one = pickOne(byKey, known);
+    return one ? one.name : matchKnown(name, known);
+  }
+  const limit = spellLimit(low);
+  if (limit) {
+    const scored = contacts
+      .map(c => ({ c, d: Math.min(...contactKeys(c).map(k => editDistance(k, low))) }))
+      .filter(x => x.d <= limit);
+    if (scored.length) {
+      const best = Math.min(...scored.map(x => x.d));
+      const one = pickOne(scored.filter(x => x.d === best).map(x => x.c), known);
+      if (one) return one.name;
+    }
+  }
+  return matchKnown(name, known);
+}
+
+/** True when a ledger name is probably this contact under another spelling ("Usama" for "Usama Qavi Tech"). */
+export function looksLikeContact(name: string, contact: Contact): boolean {
+  const low = norm(name);
+  if (!low || low === norm(contact.name)) return false;
+  const keys = contactKeys(contact);
+  if (keys.includes(low)) return true;
+  const limit = spellLimit(low);
+  return limit > 0 && keys.some(k => editDistance(k, low) <= limit);
+}
+
+/** Contacts whose name sounds like a word in the text: a short list for the AI, instead of the whole address book. */
+export function contactsMentioned(texts: string[], contacts: Contact[], max = 25): Contact[] {
+  const words = new Set(texts.flatMap(t => norm(t).split(/[^\p{L}']+/u)).filter(w => w.length >= 3));
+  if (!words.size) return [];
+  const hits: Contact[] = [];
+  for (const c of contacts) {
+    const keys = contactKeys(c).flatMap(k => k.split(" ")).filter(k => k.length >= 3);
+    if (keys.some(k => words.has(k) || [...words].some(w => Math.abs(w.length - k.length) <= 2 && editDistance(w, k) <= Math.min(spellLimit(k), 1)))) {
+      hits.push(c);
+      if (hits.length >= max) break;
+    }
+  }
+  return hits;
+}
+
 function parseClause(text: string, today: string) {
   let s = wordsToDigits(text);
   const d = takeDate(s, today); s = d.rest;
@@ -225,9 +299,10 @@ const SPLIT = /\s*(?:[;!?]|\.(?=\s|$)|,\s+(?:and\s+)?|\s+and\s+(?:then\s+|also\s
 export interface ParseOptions {
   today?: string;
   knownPeople?: string[];
+  contacts?: Contact[]; // the user's Google contacts: matched before knownPeople
 }
 
-export function parseUtterance(text: string, { today, knownPeople = [] }: ParseOptions = {}): Draft[] {
+export function parseUtterance(text: string, { today, knownPeople = [], contacts = [] }: ParseOptions = {}): Draft[] {
   const day = today || iso(new Date());
   const parts = String(text || "").split(SPLIT).map(p => p.trim()).filter(Boolean);
   const drafts: Draft[] = [];
@@ -242,7 +317,7 @@ export function parseUtterance(text: string, { today, knownPeople = [] }: ParseO
     }
     const kind = !p.hasVerb && prev ? prev.kind : p.kind; // "Ali owes me 500 and Bilal 300"
     if (p.date) lastDate = p.date;
-    drafts.push({ kind, person: matchKnown(p.person, knownPeople), amount: p.amount, date: p.date || lastDate || day, note: p.note, raw: p.raw, hint: p.hint || "", fixPair: p.fixPair || null });
+    drafts.push({ kind, person: matchPerson(p.person, knownPeople, contacts), amount: p.amount, date: p.date || lastDate || day, note: p.note, raw: p.raw, hint: p.hint || "", fixPair: p.fixPair || null });
   }
   // A stray fragment with no action and no amount ("Bilal." on its own) is noise when the
   // sentence also contains a real entry.
@@ -260,9 +335,9 @@ export function issuesFor(d: Pick<Draft, "kind" | "person" | "amount">): string[
 }
 
 // How much a set of drafts looks like a real, complete ledger entry.
-export function scoreDrafts(drafts: Draft[], knownPeople: string[] = []): number {
+export function scoreDrafts(drafts: Draft[], knownPeople: string[] = [], contacts: Contact[] = []): number {
   if (!drafts.length) return -10;
-  const known = new Set(knownPeople.map(k => k.toLowerCase()));
+  const known = new Set([...knownPeople, ...contacts.map(c => c.name)].map(k => k.toLowerCase()));
   let score = 0;
   for (const d of drafts) {
     if (d.kind) score += d.hint ? 2 : 3;
@@ -283,7 +358,7 @@ export function pickBestTranscript(candidates: string[], opts: ParseOptions = {}
     const t = String(text || "").trim();
     if (!t) continue;
     const drafts = parseUtterance(t, opts);
-    const score = scoreDrafts(drafts, opts.knownPeople);
+    const score = scoreDrafts(drafts, opts.knownPeople, opts.contacts);
     if (!best || score > best.score + 0.01) best = { text: t, drafts, score };
   }
   return best;
