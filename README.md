@@ -2,6 +2,10 @@
 
 A money ledger for you and your friends: who owes you, who you owe, per-person balances, one-tap "settle up", edit/delete, voice entry (Whisper + AI), CSV export, import from Google Sheets, accounts with Google sign-in.
 
+## Demo
+
+▶️ **[Watch the demo video](docs/demo/IOU-demo.mp4)** (3 min, with voiceover): adding entries by voice, the per-person ledger, sharing on WhatsApp, and Settings. Recorded on a demo account with made-up names and numbers.
+
 **Stack:** React 19 (Vite) frontend · Express 5 API · TypeScript everywhere · Upstash Redis · deployed on Vercel.
 
 ## Project layout
