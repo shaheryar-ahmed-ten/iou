@@ -4,7 +4,11 @@ A money ledger for you and your friends: who owes you, who you owe, per-person b
 
 ## Demo
 
-▶️ **[Watch the demo video](docs/demo/IOU-demo.mp4)** (3 min, with voiceover): adding entries by voice, the per-person ledger, sharing on WhatsApp, and Settings. Recorded on a demo account with made-up names and numbers.
+A 3-minute tour with voiceover: adding entries by voice, the per-person ledger, sharing on WhatsApp, and Settings. Recorded on a demo account with made-up names and numbers.
+
+https://github.com/user-attachments/assets/a0e52140-3c05-408c-974e-e447607aa650
+
+Player not showing? [Download the video](docs/demo/IOU-demo.mp4).
 
 **Stack:** React 19 (Vite) frontend · Express 5 API · TypeScript everywhere · Upstash Redis · deployed on Vercel.
 
