@@ -4,6 +4,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { api, setCurrency } from "./api";
 import AuthPage from "./pages/AuthPage";
 import ChooseCurrencyPage from "./pages/ChooseCurrencyPage";
+import HomePage from "./pages/HomePage";
 import LedgerPage from "./pages/LedgerPage";
 import PrivacyPage from "./pages/PrivacyPage";
 import SettingsPage from "./pages/SettingsPage";
@@ -41,7 +42,8 @@ export default function App() {
 
   return (
     <Routes>
-      <Route path="/" element={me ? <LedgerPage username={me.username} /> : <Navigate to={`/login${location.search}`} replace />} />
+      {/* Logged out: the public home page, unless a Google round trip handed back an error to show on the login page. */}
+      <Route path="/" element={me ? <LedgerPage username={me.username} /> : new URLSearchParams(location.search).get("error") ? <Navigate to={`/login${location.search}`} replace /> : <HomePage />} />
       <Route path="/settings" element={me ? <SettingsPage username={me.username} currency={me.currency} onCurrency={changeCurrency} /> : <Navigate to="/login" replace />} />
       <Route path="/login" element={me ? <Navigate to="/" replace /> : <AuthPage mode="login" />} />
       <Route path="/signup" element={me ? <Navigate to="/" replace /> : <AuthPage mode="signup" />} />

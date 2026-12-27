@@ -364,3 +364,16 @@ a.btn.mini.wa svg{display:block}
   .switcher button{width:auto;border:1px solid var(--line);border-radius:999px;padding:4px 12px 4px 4px}
   .switcher .sw-name{overflow:visible}
 }
+
+/* Public home page (logged out): what IOU is and how it uses Google data. */
+.home{gap:24px}
+.home-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.home-nav,.home-cta{display:flex;gap:8px;flex-wrap:wrap}
+a.btn.primary-link{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+a.btn.primary-link:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
+.home-hero{display:flex;flex-direction:column;gap:12px;padding-block:16px 4px}
+.home-hero h1{font-size:clamp(26px,5vw,36px);line-height:1.15;margin:0}
+.home-hero .sub{font-size:16px;line-height:1.55}
+.home-points{display:flex;flex-direction:column;gap:10px}
+.home-points h2{margin:0}
+.home-points ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px;line-height:1.5}
