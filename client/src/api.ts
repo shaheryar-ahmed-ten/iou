@@ -1,4 +1,5 @@
 // One place for talking to the Express API.
+import { amountStep, currencyLabel, currencyOf, formatMoney, formatNumber, isSettled, roundAmount, type Currency } from "../../shared/currency";
 
 export class ApiError extends Error {
   status: number;
@@ -39,4 +40,28 @@ export const today = () => {
   return d.toISOString().slice(0, 10);
 };
 
-export const fmt = (n: number) => "Rs " + Math.round(Math.abs(n)).toLocaleString("en-US");
+// ---- money, in the signed-in user's currency ----
+// The whole ledger uses one currency, so it's kept here once App knows it (from /api/me).
+let current: Currency = currencyOf();
+
+/** Switches every amount on screen to this currency (null or unknown: rupees). */
+export const setCurrency = (code?: string | null) => { current = currencyOf(code); };
+export const currency = () => current;
+
+/** "Rs 2,500", "$12.50": always the absolute value; direction is shown in words or with a sign. */
+export const fmt = (n: number) => formatMoney(n, current);
+/** The same without the currency sign: "2,500", "12.50". */
+export const fmtNumber = (n: number) => formatNumber(n, current);
+/** True when a balance rounds to zero in this currency (Rs 0.4 is settled; $0.40 is not). */
+export const settled = (n: number) => isSettled(n, current);
+/** Rounds to the currency's smallest unit. */
+export const roundMoney = (n: number) => roundAmount(n, current);
+/** Field heading: "Amount (Rs)", "Amount ($)". */
+export const amountLabel = () => `Amount (${currencyLabel(current)})`;
+/** Props for an amount <input>: whole numbers, or cents where the currency uses them. */
+export const amountInputProps = () => ({
+  type: "number" as const,
+  min: amountStep(current),
+  step: amountStep(current),
+  inputMode: current.decimals ? ("decimal" as const) : ("numeric" as const),
+});

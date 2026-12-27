@@ -280,8 +280,8 @@ sequenceDiagram
 | date | Date | Yes |
 | person | Person, Name | Yes |
 | kind | What happened, Type, Kind | Yes |
-| amount | Amount (Rs), Amount | Yes |
-| effect | Effect on balance (Rs), Effect on balance | No (only to settle "Repaid") |
+| amount | Amount, with or without a currency in brackets: `Amount (USD)`, `Amount (Rs)` | Yes |
+| effect | Effect on balance, with or without a currency in brackets | No (only to settle "Repaid") |
 | note | Note, Notes, Description | No |
 
 IOU's own **Download CSV** uses exactly these headers, so an export opened in Google Sheets imports back without changes.
@@ -291,7 +291,7 @@ IOU's own **Download CSV** uses exactly these headers, so an export opened in Go
 | Date | A real date cell (Sheets day number), `YYYY-MM-DD`, `DD/MM/YYYY` | `YYYY-MM-DD`; impossible dates like 31/02 are rejected |
 | What happened | `I lent money`, `I borrowed money`, `They paid me back`, `I paid them back`, `Lent`, `Borrowed`, `lent` / `borrowed` / `received` / `paid` | The entry kind |
 | What happened = `Repaid` | Needs the Effect column: negative → *They paid me back*, positive → *I paid them back* | Otherwise an error explaining what to write |
-| Amount | Numbers, or text like `Rs 1,200` | Whole rupees above zero |
+| Amount | Numbers, or text like `Rs 1,200`, `$12.50`, `AED 40` (the sign is ignored) | An amount above zero in the **ledger's currency**, rounded to its smallest unit (whole rupees, cents…). Nothing is converted. |
 | Person, Note | Same rules as the entry form (60 / 200 characters) | Via `validateEntry` |
 
 **Other rules:**

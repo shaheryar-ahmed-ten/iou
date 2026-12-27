@@ -1,17 +1,21 @@
 // Everything that isn't day-to-day: accounts, Google contacts, voice language, word list, import and export.
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { currencyOf } from "../../../shared/currency";
 import type { Provider } from "../../../shared/types";
 import { api } from "../api";
 import { Brand } from "../components/Brand";
+import CurrencySelect from "../components/CurrencySelect";
 import SheetImport from "../components/SheetImport";
 import WordList from "../components/WordList";
 import { LANGS, savedLang, saveLang, type LangKey } from "../voiceLangs";
 
 type Msg = { text: string; err: boolean };
 
-export default function SettingsPage({ username }: { username: string }) {
+export default function SettingsPage({ username, currency, onCurrency }: { username: string; currency: string | null; onCurrency: (code: string) => void }) {
   const [signin, setSignin] = useState<{ providers: Provider[]; connected?: string[]; hasPassword?: boolean } | null>(null);
+  const [entryCount, setEntryCount] = useState<number | null>(null); // the currency is locked once there are entries
+  const [pick, setPick] = useState(currency || "");
   const [count, setCount] = useState(0);
   const [synced, setSynced] = useState<string | null>(null);
   const [lang, setLang] = useState<LangKey>(savedLang);
@@ -21,6 +25,7 @@ export default function SettingsPage({ username }: { username: string }) {
 
   useEffect(() => {
     api("/api/oauth/status").then(setSignin).catch(() => {});
+    api<{ entries: unknown[] }>("/api/entries").then(d => setEntryCount(d.entries.length)).catch(() => {});
     api<{ contacts: unknown[]; syncedAt: string | null }>("/api/contacts").then(d => { setCount(d.contacts.length); setSynced(d.syncedAt); }).catch(() => {});
     // Messages handed back after a Google round trip.
     const qs = new URLSearchParams(window.location.search);
@@ -35,7 +40,19 @@ export default function SettingsPage({ username }: { username: string }) {
     catch (e) { setMsg({ text: (e as Error).message, err: true }); }
   }
 
+  async function saveCurrency() {
+    try {
+      const res = await api<{ currency: string }>("/api/me/currency", { method: "POST", json: { currency: pick } });
+      onCurrency(res.currency);
+      setMsg({ text: `Your ledger now uses ${currencyOf(res.currency).name} (${res.currency}).`, err: false });
+    } catch (e) {
+      setMsg({ text: (e as Error).message, err: true });
+    }
+  }
+
   const hasGoogle = !!signin?.providers.some(p => p.key === "google");
+  const cur = currencyOf(currency);
+  const currencyLocked = (entryCount ?? 0) > 0;
 
   return (
     <main className="wrap">
@@ -51,6 +68,19 @@ export default function SettingsPage({ username }: { username: string }) {
         <h2>Account</h2>
         <ul className="rows">
           <li><span>Username<small>{signin?.hasPassword ? "You can log in with your username and password." : "Used to identify you in IOU."}</small></span><b>{username}</b></li>
+          <li>
+            <span><label htmlFor="currency">Currency</label>
+              <small>{currencyLocked
+                ? "Locked: your ledger has entries in this currency, so amounts in two currencies are never mixed."
+                : "Every amount is recorded in this currency. You can change it until you add your first entry."}</small>
+            </span>
+            {currencyLocked || entryCount === null
+              ? <b>{cur.name} ({cur.code})</b>
+              : <span className="acts">
+                  <CurrencySelect id="currency" value={pick} onChange={setPick} />
+                  <button type="button" className="mini" onClick={saveCurrency} disabled={pick === currency}>Save</button>
+                </span>}
+          </li>
           {signin?.providers.map(p => (
             <li key={p.key}>
               <span>{p.name}<small>Log in with your {p.name} account.</small></span>

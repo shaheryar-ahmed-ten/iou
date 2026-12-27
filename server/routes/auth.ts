@@ -1,10 +1,11 @@
 // Sign-up, login, logout, and "who am I".
 import crypto from "node:crypto";
 import { Router } from "express";
+import { currencyOf, isCurrency } from "../../shared/currency";
 import { checkPassword, checkUsername, COOKIE, hashPassword, sessionCookie, startSession, verifyPassword, currentUser } from "../lib/auth";
-import { createUser, findUser, loginFailures, noteLoginFailure, hasDatabase } from "../lib/store";
+import { createUser, findUser, listEntries, loginFailures, noteLoginFailure, hasDatabase, saveUser } from "../lib/store";
 import { enabledProviders } from "../lib/oauth";
-import { sleep } from "../middleware";
+import { me, requireUser, sleep } from "../middleware";
 
 const router = Router();
 const MAX_FAILURES = 10;
@@ -17,7 +18,22 @@ router.get("/auth/config", (_req, res) => {
 router.get("/me", async (req, res) => {
   const user = await currentUser(req);
   if (!user) return void res.status(401).json({ error: "Not logged in." });
-  res.json({ username: user.username });
+  res.json({ username: user.username, currency: user.currency });
+});
+
+// Choose the ledger's currency (accounts made from the login page with Google), or change it. Once there
+// are entries it's locked, so amounts in two currencies are never added together.
+router.post("/me/currency", requireUser, async (req, res) => {
+  const currency = req.body?.currency;
+  if (!isCurrency(currency)) return void res.status(400).json({ error: "Choose a currency from the list." });
+  const user = await findUser(me(req).username);
+  if (!user) return void res.status(401).json({ error: "Please log in again." });
+  const current = me(req).currency;
+  if (current !== currency && current && (await listEntries(user.id)).length) {
+    return void res.status(409).json({ error: `Your ledger already has entries in ${currencyOf(current).name} (${current}), so its currency can't change.` });
+  }
+  await saveUser({ ...user, currency });
+  res.json({ currency });
 });
 
 router.post("/signup", async (req, res) => {
@@ -31,9 +47,10 @@ router.post("/signup", async (req, res) => {
   if ("error" in u) return void res.status(400).json({ error: u.error });
   const p = checkPassword(body.password);
   if ("error" in p) return void res.status(400).json({ error: p.error });
+  if (!isCurrency(body.currency)) return void res.status(400).json({ error: "Choose the currency your ledger will use." });
 
   const { salt, hash } = await hashPassword(p.value);
-  const user = { id: crypto.randomUUID(), username: u.value, salt, hash, sessionVersion: 0, createdAt: new Date().toISOString() };
+  const user = { id: crypto.randomUUID(), username: u.value, salt, hash, sessionVersion: 0, createdAt: new Date().toISOString(), currency: body.currency };
   if (!(await createUser(user))) return void res.status(409).json({ error: "That username is taken. Try another." });
   await startSession(res, user);
   res.json({ ok: true });

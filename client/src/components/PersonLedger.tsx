@@ -2,7 +2,7 @@
 // with a running balance. Opened by choosing someone in the People list.
 import type { Contact, Entry } from "../../../shared/types";
 import type { Statement } from "../../../shared/ledger";
-import { fmt } from "../api";
+import { fmt, fmtNumber, settled } from "../api";
 import { WaIcon } from "./Brand";
 import { entryMessage, statementMessage, waLink } from "../whatsapp";
 
@@ -26,7 +26,7 @@ const day = (iso: string) => {
   return y !== new Date().getFullYear() ? `${s} ${y}` : s;
 };
 const first = (n: string) => n.trim().split(/\s+/)[0];
-const tone = (n: number) => (n > 0.5 ? "get" : n < -0.5 ? "pay" : "even");
+const tone = (n: number) => (settled(n) ? "even" : n > 0 ? "get" : "pay");
 
 /** "You lent", "Usama paid you back"…: the entry from the user's side. */
 function what(e: Entry, who: string) {
@@ -110,7 +110,7 @@ export default function PersonLedger({ name, stmt, contact, alsoAs, busy, armed,
                   <td className="r num">{gave ? fmt(e.amount) : ""}</td>
                   <td className="r num">{gave ? "" : fmt(e.amount)}</td>
                   <td className={`r num ${bt}`} title={bt === "get" ? `${who} owes you` : bt === "pay" ? `You owe ${who}` : "Square"}>
-                    {bt === "even" ? "0" : `${bt === "pay" ? "−" : "+"}${fmt(balance).replace("Rs ", "")}`}
+                    {bt === "even" ? "0" : `${bt === "pay" ? "−" : "+"}${fmtNumber(balance)}`}
                   </td>
                   <td className="pl-row-acts">
                     {phone && <a className="btn mini wa" href={waLink(phone, entryMessage(e, stmt.net))} target="_blank" rel="noopener noreferrer" aria-label={`Send this entry to ${name} on WhatsApp`}><WaIcon /></a>}

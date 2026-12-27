@@ -60,8 +60,8 @@ All storage goes through `server/lib/store.ts`, using the `@upstash/redis` clien
 
 | Key | Holds |
 |---|---|
-| `users` | One hash field per account: username, password salt and hash, session version |
-| `u:<id>:entries` | The user's ledger entries |
+| `users` | One hash field per account: username, password salt and hash, session version, ledger currency |
+| `u:<id>:entries` | The user's ledger entries, each with the currency it was recorded in |
 | `u:<id>:contacts` | Google contact names and phone numbers, plus when they were synced |
 | `u:<id>:dict` | Word list ("it hears X, I said Y") |
 | `u:<id>:google-drive` | Short-lived, encrypted Google Drive access for the Sheets import (expires on its own) |
@@ -123,6 +123,8 @@ There's no WhatsApp API. `client/src/whatsapp.ts` builds a click-to-chat link, `
 - Passwords are stored only as salted hashes (`server/lib/auth.ts`).
 - The session is a signed, httpOnly cookie (`SESSION_SECRET`). Raising a user's `sessionVersion` logs out all their sessions.
 - `SIGNUP_CODE`, if set, makes sign-up require an invite code.
+- Each account has one currency (`currency` on the user record), picked at sign-up. For "Continue with Google" it travels to the callback inside the signed `ledger_oauth` cookie. It's `null` for accounts made with Google from the login page: the app asks for one before the first entry, and the entries API refuses to save until then (`409`, code `no_currency`). Accounts with no `currency` field predate the feature and are treated as PKR.
+- `POST /api/me/currency` sets or changes it; it refuses once the ledger has entries. The session (`currentUser`) carries the currency, so every route rounds and records amounts with it. Rules and formatting: `shared/currency.ts`.
 
 ## Environment variables
 

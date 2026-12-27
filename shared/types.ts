@@ -6,7 +6,8 @@ export type Kind = "lent" | "borrowed" | "received" | "paid";
 export interface Entry {
   id: string;
   person: string;
-  amount: number; // whole rupees
+  amount: number; // in the ledger's currency, rounded to its smallest unit (whole rupees, cents, …)
+  currency?: string; // ISO code it was recorded in; missing on entries saved before currencies existed (rupees)
   kind: Kind;
   note: string;
   date: string; // YYYY-MM-DD

@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import type { Provider } from "../../../shared/types";
 import { api } from "../api";
 import { Brand, GoogleIcon } from "../components/Brand";
+import CurrencySelect, { guessCurrency } from "../components/CurrencySelect";
 
 export default function AuthPage({ mode }: { mode: "login" | "signup" }) {
   const signup = mode === "signup";
@@ -14,6 +15,7 @@ export default function AuthPage({ mode }: { mode: "login" | "signup" }) {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [code, setCode] = useState("");
+  const [currency, setCurrency] = useState(guessCurrency); // the ledger's currency, chosen once at sign-up
   const [error, setError] = useState(params.get("error") || ""); // handed back after a Google sign-in problem
   const [busy, setBusy] = useState(false);
 
@@ -31,7 +33,7 @@ export default function AuthPage({ mode }: { mode: "login" | "signup" }) {
     if (signup && password !== confirm) return setError("The two passwords don't match.");
     setBusy(true);
     try {
-      await api(signup ? "/api/signup" : "/api/login", { method: "POST", json: { username, password, code }, allow401: true });
+      await api(signup ? "/api/signup" : "/api/login", { method: "POST", json: signup ? { username, password, code, currency } : { username, password }, allow401: true });
       window.location.href = "/"; // reload so the app picks up the new session
       return;
     } catch (err) {
@@ -57,12 +59,19 @@ export default function AuthPage({ mode }: { mode: "login" | "signup" }) {
             <input id="code" type="text" autoComplete="off" value={code} onChange={e => setCode(e.target.value)} required />
           </div>
         )}
+        {signup && (
+          <div className="field">
+            <label htmlFor="currency">Currency</label>
+            <CurrencySelect id="currency" value={currency} onChange={setCurrency} />
+            <span className="hint">Every amount in your ledger is recorded in this currency. You can change it until you add your first entry.</span>
+          </div>
+        )}
         {providers.length > 0 && (
           <div className="social">
             {providers.map(p => (
               // A normal link, not fetch(): the browser has to leave the app and visit Google.
               <a key={p.key} className={`btn social-btn${codeMissing ? " off" : ""}`} aria-disabled={codeMissing}
-                href={`/api/oauth/${p.key}/start?mode=${signup ? "signup" : "login"}${signup && code.trim() ? `&code=${encodeURIComponent(code.trim())}` : ""}`}
+                href={`/api/oauth/${p.key}/start?mode=${signup ? "signup" : "login"}${signup && code.trim() ? `&code=${encodeURIComponent(code.trim())}` : ""}${signup ? `&currency=${encodeURIComponent(currency)}` : ""}`}
                 onClick={e => { if (codeMissing) { e.preventDefault(); setError("Enter the invite code first."); } }}>
                 {p.key === "google" && <GoogleIcon />}<span>Continue with {p.name}</span>
               </a>

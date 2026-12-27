@@ -2,7 +2,7 @@
 // the message already typed. The user presses Send in WhatsApp; nothing is sent automatically.
 import type { Contact, Entry } from "../../shared/types";
 import { personKey } from "../../shared/ledger";
-import { fmt } from "./api";
+import { fmt, settled } from "./api";
 
 /** The contact a ledger name belongs to (exact name), with or without a phone number. */
 export function contactNamed(person: string, contacts: Contact[]): Contact | null {
@@ -27,8 +27,8 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0];
 
 /** What the balance means for the other person, in the user's words. */
 function balanceLine(net: number): string {
-  if (net > 0.5) return `Balance: you owe me ${fmt(net)}.`;
-  if (net < -0.5) return `Balance: I owe you ${fmt(net)}.`;
+  if (!settled(net) && net > 0) return `Balance: you owe me ${fmt(net)}.`;
+  if (!settled(net) && net < 0) return `Balance: I owe you ${fmt(net)}.`;
   return "We're all square now.";
 }
 

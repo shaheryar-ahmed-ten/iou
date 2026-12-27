@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { KINDS, balances, personKey, statement } from "../../../shared/ledger";
 import { looksLikeContact } from "../../../shared/parse";
 import type { Contact, Entry, EntryInput, Kind } from "../../../shared/types";
-import { api, fmt, today } from "../api";
+import { amountInputProps, amountLabel, api, currency, fmt, roundMoney, settled, today } from "../api";
 import VoiceEntry from "../components/VoiceEntry";
 import PersonPicker from "../components/PersonPicker";
 import PersonLedger from "../components/PersonLedger";
@@ -26,7 +26,8 @@ const shortDate = (iso: string) => {
   const s = new Date(y, m - 1, d).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
   return y !== new Date().getFullYear() ? `${s} ${y}` : s;
 };
-const tone = (n: number) => (n > 0.5 ? "get" : n < -0.5 ? "pay" : "even");
+// "Settled" means zero in the ledger's smallest unit (Rs 0.4 is settled, $0.40 is not).
+const tone = (n: number) => (settled(n) ? "even" : n > 0 ? "get" : "pay");
 
 function Line({ e, onPerson }: { e: Entry; onPerson: () => void }) {
   const p = <button type="button" className="link-name" onClick={onPerson} title={`Open your ledger with ${e.person}`}>{e.person}</button>;
@@ -100,7 +101,7 @@ export default function LedgerPage({ username }: { username: string }) {
   const bal = useMemo(() => balances(entries), [entries]);
   const people = useMemo(() => [...bal.values()].sort((a, b) => Math.abs(b.net) - Math.abs(a.net) || a.name.localeCompare(b.name)), [bal]);
   let get = 0, pay = 0, ng = 0, np = 0;
-  for (const p of people) { if (p.net > 0.5) { get += p.net; ng++; } else if (p.net < -0.5) { pay -= p.net; np++; } }
+  for (const p of people) { const t = tone(p.net); if (t === "get") { get += p.net; ng++; } else if (t === "pay") { pay -= p.net; np++; } }
   const net = get - pay;
 
   const focused = focus ? bal.get(focus) : undefined;
@@ -145,7 +146,7 @@ export default function LedgerPage({ username }: { username: string }) {
   async function submit(ev: FormEvent) {
     ev.preventDefault();
     const person = form.person.trim().replace(/\s+/g, " ");
-    const amount = Math.round(Number(form.amount));
+    const amount = roundMoney(Number(form.amount));
     if (!person) return setMsg({ text: "Add the person's name.", err: true });
     if (!(amount > 0)) return setMsg({ text: "Enter an amount above zero.", err: true });
     const existing = bal.get(personKey(person));
@@ -195,12 +196,12 @@ export default function LedgerPage({ username }: { username: string }) {
   }
 
   async function settleUp() {
-    if (!focused || Math.abs(focused.net) < 0.5) return;
+    if (!focused || settled(focused.net)) return;
     setBusy(true);
     try {
       const { entry } = await api<{ entry: Entry }>("/api/entries", {
         method: "POST",
-        json: { person: focused.name, amount: Math.round(Math.abs(focused.net)), kind: focused.net > 0 ? "received" : "paid", note: "Settled up in full", date: today() },
+        json: { person: focused.name, amount: roundMoney(Math.abs(focused.net)), kind: focused.net > 0 ? "received" : "paid", note: "Settled up in full", date: today() },
       });
       setEntries(list => [...list, entry]);
       setMsg({ text: `Settled up with ${focused.name}.`, err: false });
@@ -326,7 +327,7 @@ export default function LedgerPage({ username }: { username: string }) {
             <section className="card balance" aria-label="Your balance">
               <div><span className="label">You'll get</span><span className="num get">{fmt(get)}</span><small>{ng ? `from ${ng} ${ng === 1 ? "person" : "people"}` : "nobody owes you"}</small></div>
               <div><span className="label">You owe</span><span className="num pay">{fmt(pay)}</span><small>{np ? `to ${np} ${np === 1 ? "person" : "people"}` : "you owe nobody"}</small></div>
-              <div><span className="label">Overall</span><span className={`num ${tone(net) === "even" ? "" : tone(net)}`}>{net < -0.5 ? "− " : ""}{fmt(net)}</span><small>{net > 0.5 ? "in your favour" : net < -0.5 ? "you owe more" : "all square"}</small></div>
+              <div><span className="label">Overall</span><span className={`num ${tone(net) === "even" ? "" : tone(net)}`}>{tone(net) === "pay" ? "− " : ""}{fmt(net)}</span><small>{tone(net) === "get" ? "in your favour" : tone(net) === "pay" ? "you owe more" : "all square"}</small></div>
             </section>
           )}
         {showForm ? (
@@ -346,8 +347,8 @@ export default function LedgerPage({ username }: { username: string }) {
               </div>
               <div className="field"><label htmlFor="f-person">Person</label>
                 <PersonPicker inputRef={personRef} id="f-person" placeholder="Pick a contact or type a name" required value={form.person} onChange={v => set("person", v)} people={people.map(p => p.name)} contacts={contacts} /></div>
-              <div className="field"><label htmlFor="f-amount">Amount (Rs)</label>
-                <input id="f-amount" type="number" min="1" step="1" inputMode="numeric" placeholder="2500" required value={form.amount} onChange={e => set("amount", e.target.value)} /></div>
+              <div className="field"><label htmlFor="f-amount">{amountLabel()}</label>
+                <input id="f-amount" {...amountInputProps()} placeholder={currency().decimals ? "12.50" : "2500"} required value={form.amount} onChange={e => set("amount", e.target.value)} /></div>
               <div className="field"><label htmlFor="f-date">Date</label>
                 <input id="f-date" type="date" required value={form.date} onChange={e => set("date", e.target.value)} /></div>
               <div className="field f-note"><label htmlFor="f-note">Note <span className="opt">(optional)</span></label>

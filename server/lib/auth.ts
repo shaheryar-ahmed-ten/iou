@@ -2,6 +2,7 @@
 import crypto from "node:crypto";
 import { promisify } from "node:util";
 import type { Request, Response, CookieOptions } from "express";
+import { LEGACY_CURRENCY } from "../../shared/currency";
 import { findUser, storedSecret, type User } from "./store";
 
 const scrypt = promisify(crypto.scrypt) as (pw: string, salt: string, len: number) => Promise<Buffer>;
@@ -50,6 +51,7 @@ export async function makeToken(user: User): Promise<string> {
 export interface SessionUser {
   id: string;
   username: string;
+  currency: string | null; // null = the user still has to choose one
 }
 
 async function userFromToken(token: string | undefined): Promise<SessionUser | null> {
@@ -60,7 +62,8 @@ async function userFromToken(token: string | undefined): Promise<SessionUser | n
   if (Number(parts[2]) < Date.now() / 1000) return null;
   const user = await findUser(Buffer.from(parts[1], "base64url").toString());
   if (!user || String(user.sessionVersion || 0) !== parts[3]) return null;
-  return { id: user.id, username: user.username };
+  // Accounts from before currencies existed have no currency field: their ledgers are in rupees.
+  return { id: user.id, username: user.username, currency: user.currency === undefined ? LEGACY_CURRENCY : user.currency };
 }
 
 /** The signed-in user for this request, or null. */
@@ -134,6 +137,7 @@ export interface OAuthState {
   mode: "login" | "signup" | "link" | "drive" | "contacts";
   invited: boolean;
   linkUser: string | null; // the logged-in user who started a "link", "drive" or "contacts" round trip
+  currency?: string | null; // picked on the sign-up page, for a new account made by this round trip
   redirectUri: string;
   exp?: number;
 }

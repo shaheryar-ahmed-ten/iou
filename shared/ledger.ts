@@ -1,4 +1,5 @@
 // Ledger rules shared by client and server.
+import { currencyOf, roundAmount, type Currency } from "./currency";
 import type { EntryInput, Kind } from "./types";
 
 // sign +1: increases what the person owes you; -1: increases what you owe them.
@@ -62,9 +63,10 @@ export function statement<E extends { person: string; kind: Kind; amount: number
   return { ...t, theyOwe, youOwe, net: theyOwe - youOwe, rows };
 }
 
-export function validateEntry(body: any): { value: EntryInput; error?: undefined } | { error: string; value?: undefined } {
+/** Checks an entry and rounds its amount to the currency's smallest unit (whole rupees by default). */
+export function validateEntry(body: any, currency: Currency = currencyOf()): { value: EntryInput; error?: undefined } | { error: string; value?: undefined } {
   const person = String(body?.person ?? "").trim().replace(/\s+/g, " ");
-  const amount = Math.round(Number(body?.amount));
+  const amount = roundAmount(Number(body?.amount), currency);
   const kind = String(body?.kind ?? "");
   const note = String(body?.note ?? "").trim();
   const date = String(body?.date ?? "");

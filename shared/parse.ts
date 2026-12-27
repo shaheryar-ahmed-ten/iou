@@ -6,6 +6,7 @@
 //   "I borrowed 1200 from Hamza yesterday for lunch" -> borrowed 1200 from Hamza
 //   "Bilal paid me back 1000 and I owe Saad 300"     -> two drafts
 
+import { currencyOf, roundAmount, type Currency } from "./currency";
 import type { Contact, Draft, Kind, WordPair } from "./types";
 
 const UNITS: Record<string, number> = {
@@ -54,7 +55,8 @@ export function wordsToDigits(text: string): string {
   return out.join("");
 }
 
-const AMOUNT_RE = /(?:\b(?:rs|pkr)\.?\s*|[$₹]\s*)?(\d[\d,]*(?:\.\d+)?)\s*(k\b|thousand\b|hundred\b|lakhs?\b|lacs?\b)?\s*(?:rupees?\b|rupee's\b|ruppees?\b|rupes\b|groupies\b|rs\b\.?|pkr\b|bucks\b|dollars?\b)?/i;
+// The currency word or sign around a number is dropped: the ledger's own currency always applies.
+const AMOUNT_RE = /(?:\b(?:rs|pkr|usd|aed|sar|eur|gbp)\.?\s*|[$₹€£¥]\s*)?(\d[\d,]*(?:\.\d+)?)\s*(k\b|thousand\b|hundred\b|lakhs?\b|lacs?\b)?\s*(?:rupees?\b|rupee's\b|ruppees?\b|rupes\b|groupies\b|rs\b\.?|pkr\b|bucks\b|dollars?\b|euros?\b|pounds?\b|dirhams?\b|riyals?\b|dinars?\b)?/i;
 
 function takeAmount(s: string): { amount: number | null; rest: string } {
   const m = s.match(AMOUNT_RE);
@@ -65,7 +67,8 @@ function takeAmount(s: string): { amount: number | null; rest: string } {
   else if (scale === "hundred") n *= 100;
   else if (scale.startsWith("lakh") || scale.startsWith("lac")) n *= 100000;
   const at = m.index ?? 0;
-  return { amount: Math.round(n), rest: s.slice(0, at) + " " + s.slice(at + m[0].length) };
+  // Rounded to the ledger currency's smallest unit later (parseUtterance).
+  return { amount: n, rest: s.slice(0, at) + " " + s.slice(at + m[0].length) };
 }
 
 function iso(d: Date): string {
@@ -300,9 +303,10 @@ export interface ParseOptions {
   today?: string;
   knownPeople?: string[];
   contacts?: Contact[]; // the user's Google contacts: matched before knownPeople
+  currency?: Currency; // amounts are rounded to its smallest unit (default: whole rupees)
 }
 
-export function parseUtterance(text: string, { today, knownPeople = [], contacts = [] }: ParseOptions = {}): Draft[] {
+export function parseUtterance(text: string, { today, knownPeople = [], contacts = [], currency = currencyOf() }: ParseOptions = {}): Draft[] {
   const day = today || iso(new Date());
   const parts = String(text || "").split(SPLIT).map(p => p.trim()).filter(Boolean);
   const drafts: Draft[] = [];
@@ -317,7 +321,7 @@ export function parseUtterance(text: string, { today, knownPeople = [], contacts
     }
     const kind = !p.hasVerb && prev ? prev.kind : p.kind; // "Ali owes me 500 and Bilal 300"
     if (p.date) lastDate = p.date;
-    drafts.push({ kind, person: matchPerson(p.person, knownPeople, contacts), amount: p.amount, date: p.date || lastDate || day, note: p.note, raw: p.raw, hint: p.hint || "", fixPair: p.fixPair || null });
+    drafts.push({ kind, person: matchPerson(p.person, knownPeople, contacts), amount: p.amount == null ? null : roundAmount(p.amount, currency), date: p.date || lastDate || day, note: p.note, raw: p.raw, hint: p.hint || "", fixPair: p.fixPair || null });
   }
   // A stray fragment with no action and no amount ("Bilal." on its own) is noise when the
   // sentence also contains a real entry.

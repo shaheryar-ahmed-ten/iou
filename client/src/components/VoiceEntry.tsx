@@ -4,7 +4,7 @@ import { KINDS } from "../../../shared/ledger";
 import { applyDictionary, issuesFor, matchPerson, parseUtterance, pickBestTranscript } from "../../../shared/parse";
 import type { Contact, Draft, EntryInput, Kind, WordPair } from "../../../shared/types";
 import PersonPicker from "./PersonPicker";
-import { api, ApiError, today } from "../api";
+import { amountInputProps, amountLabel, api, ApiError, currency, fmt, roundMoney, today } from "../api";
 import { canRecord, startRecorder, type RecorderSession } from "../recorder";
 import { LANGS, savedLang, type LangKey } from "../voiceLangs";
 
@@ -99,13 +99,13 @@ export default function VoiceEntry({ knownPeople, contacts = [], onSave, footer 
   }
 
   function rulesParse(s: string): Draft[] {
-    return parseUtterance(s, { today: today(), knownPeople, contacts }).map(({ issues: _i, raw: _r, ...d }) => d);
+    return parseUtterance(s, { today: today(), knownPeople, contacts, currency: currency() }).map(({ issues: _i, raw: _r, ...d }) => d);
   }
 
   // Pick the guess that reads most like a ledger entry, and keep the others as one-tap options.
   function reviewHeard(candidates: string[]) {
     const fixedToOriginal = new Map(candidates.map(c => [applyDictionary(c, dict).text, c]));
-    const best = pickBestTranscript([...fixedToOriginal.keys()], { today: today(), knownPeople, contacts });
+    const best = pickBestTranscript([...fixedToOriginal.keys()], { today: today(), knownPeople, contacts, currency: currency() });
     review((best && fixedToOriginal.get(best.text)) || candidates[0], candidates);
   }
 
@@ -305,7 +305,7 @@ export default function VoiceEntry({ knownPeople, contacts = [], onSave, footer 
     if (!drafts?.length || drafts.some(d => d.issues.length)) return;
     setSaving(true);
     const result = await onSave(drafts.map(d => ({
-      kind: d.kind as Kind, person: d.person.trim(), amount: Math.round(Number(d.amount)), date: d.date, note: (d.note || "").trim(),
+      kind: d.kind as Kind, person: d.person.trim(), amount: roundMoney(Number(d.amount)), date: d.date, note: (d.note || "").trim(),
     })));
     setSaving(false);
     if (result.saved === drafts.length) {
@@ -369,8 +369,8 @@ export default function VoiceEntry({ knownPeople, contacts = [], onSave, footer 
                     </select></div>
                   <div className="field"><label htmlFor={`d${i}-person`}>Person</label>
                     <PersonPicker id={`d${i}-person`} value={d.person} onChange={v => update(i, "person", v)} invalid={!d.person} people={knownPeople} contacts={contacts} placeholder="Pick a contact or type a name" /></div>
-                  <div className="field"><label htmlFor={`d${i}-amount`}>Amount (Rs)</label>
-                    <input id={`d${i}-amount`} type="number" min="1" step="1" inputMode="numeric" value={d.amount ?? ""} onChange={e => update(i, "amount", e.target.value)} aria-invalid={!(Number(d.amount) > 0)} /></div>
+                  <div className="field"><label htmlFor={`d${i}-amount`}>{amountLabel()}</label>
+                    <input id={`d${i}-amount`} {...amountInputProps()} value={d.amount ?? ""} onChange={e => update(i, "amount", e.target.value)} aria-invalid={!(Number(d.amount) > 0)} /></div>
                   <div className="field"><label htmlFor={`d${i}-date`}>Date</label>
                     <input id={`d${i}-date`} type="date" value={d.date} onChange={e => update(i, "date", e.target.value)} /></div>
                   <div className="field d-note"><label htmlFor={`d${i}-note`}>Note</label>
@@ -425,7 +425,7 @@ export default function VoiceEntry({ knownPeople, contacts = [], onSave, footer 
 }
 
 function summary(d: Draft): string {
-  const amt = "Rs " + Math.round(Number(d.amount)).toLocaleString("en-US");
+  const amt = fmt(Number(d.amount));
   const who = d.person.trim();
   if (!d.kind) return "";
   const lines: Record<Kind, string> = {

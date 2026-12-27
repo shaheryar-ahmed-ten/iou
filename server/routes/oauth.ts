@@ -1,6 +1,7 @@
 // "Continue with Google": start (redirect to Google), callback (Google redirects back), and status.
 import crypto from "node:crypto";
 import { Router, type Request, type Response } from "express";
+import { isCurrency } from "../../shared/currency";
 import { checkInviteCode, currentUser, encryptSecret, OAUTH_COOKIE, openState, sealState, startSession, sessionCookie, type OAuthState } from "../lib/auth";
 import { fetchContacts } from "../lib/contacts";
 import { callbackUrl, CONTACTS_SCOPE, DRIVE_FILE_SCOPE, enabledProviders, finishSignIn, getProvider, SignInCancelled, startSignIn, suggestUsername, type ExtraAccess } from "../lib/oauth";
@@ -40,7 +41,7 @@ async function syncContacts(uid: string, grant: { accessToken: string; scopes: s
   }
 }
 
-// GET /api/oauth/google/start?mode=login|signup|link|drive[&code=INVITE]
+// GET /api/oauth/google/start?mode=login|signup|link|drive|contacts[&code=INVITE][&currency=USD]
 router.get("/oauth/:provider/start", async (req: Request<{ provider: string }>, res) => {
   const { provider } = req.params;
   const { host, origin } = requestOrigin(req);
@@ -82,7 +83,9 @@ router.get("/oauth/:provider/start", async (req: Request<{ provider: string }>, 
     return goTo(res, withError(page, `Couldn't reach ${p.name}. Please try again.`));
   }
   const { url, state, nonce, verifier } = signIn;
-  res.cookie(OAUTH_COOKIE, await sealState({ provider, state, nonce, verifier, mode, invited, linkUser, redirectUri }), { ...stateCookie, maxAge: 10 * 60 * 1000 });
+  // The currency picked on the sign-up page, kept for the account this round trip may create.
+  const currency = mode === "signup" && isCurrency(q.currency) ? q.currency : null;
+  res.cookie(OAUTH_COOKIE, await sealState({ provider, state, nonce, verifier, mode, invited, linkUser, currency, redirectUri }), { ...stateCookie, maxAge: 10 * 60 * 1000 });
   goTo(res, url);
 });
 
@@ -170,7 +173,8 @@ router.get("/oauth/:provider/callback", async (req: Request<{ provider: string }
   const base = suggestUsername(prof);
   let user: User | null = null;
   for (let i = 0; i < 50 && !user; i++) {
-    const candidate: User = { id: crypto.randomUUID(), username: i === 0 ? base : `${base.slice(0, 26)}${i + 1}`, salt: null, hash: null, sessionVersion: 0, createdAt: new Date().toISOString(), via: provider };
+    // No currency yet when the account comes from the login page: the ledger asks for one before the first entry.
+    const candidate: User = { id: crypto.randomUUID(), username: i === 0 ? base : `${base.slice(0, 26)}${i + 1}`, salt: null, hash: null, sessionVersion: 0, createdAt: new Date().toISOString(), via: provider, currency: isCurrency(st.currency) ? st.currency : null };
     if (await createUser(candidate)) user = candidate;
   }
   if (!user) return goTo(res, withError(page, "Couldn't create your account. Please try again."));

@@ -1,5 +1,6 @@
 // Reading a Google Sheet the user picked, and turning its rows into ledger entries.
 // Access comes from the drive.file permission: Google only lets the app open sheets the user picked.
+import { currencyOf, roundAmount, type Currency } from "../../shared/currency";
 import { KINDS, isKind, personKey, validateEntry } from "../../shared/ledger";
 import type { Entry, ImportRow, Kind } from "../../shared/types";
 
@@ -36,13 +37,14 @@ export async function readFirstSheet(fileId: string, accessToken: string): Promi
 type Field = "date" | "person" | "kind" | "amount" | "effect" | "note";
 const norm = (v: unknown) => String(v ?? "").trim().toLowerCase().replace(/\s+/g, " ");
 
-// Header names that are recognised (case doesn't matter). The app's own CSV export uses the first of each.
+// Header names that are recognised (case doesn't matter). A currency in brackets is ignored, so the app's own
+// CSV export ("Amount (PKR)", older files "Amount (Rs)") matches "amount".
 const HEADERS: Record<Field, string[]> = {
   date: ["date"],
   person: ["person", "name"],
   kind: ["what happened", "type", "kind"],
-  amount: ["amount (rs)", "amount"],
-  effect: ["effect on balance (rs)", "effect on balance"],
+  amount: ["amount"],
+  effect: ["effect on balance"],
   note: ["note", "notes", "description"],
 };
 const REQUIRED: Field[] = ["date", "person", "kind", "amount"];
@@ -54,7 +56,7 @@ const LABELS: Record<Field, string> = {
 function findColumns(header: unknown[]): Partial<Record<Field, number>> {
   const cols: Partial<Record<Field, number>> = {};
   header.forEach((cell, i) => {
-    const h = norm(cell);
+    const h = norm(cell).replace(/\s*\([^)]*\)$/, ""); // "amount (usd)" -> "amount"
     for (const f of Object.keys(HEADERS) as Field[]) if (cols[f] === undefined && HEADERS[f].includes(h)) cols[f] = i;
   });
   return cols;
@@ -94,20 +96,22 @@ export function toKind(v: unknown, effect: unknown): Kind | { error: string } {
   return { error: `Unknown type "${String(v ?? "")}". Use "I lent money", "I borrowed money", "They paid me back" or "I paid them back".` };
 }
 
-function toAmount(v: unknown): number {
+/** 2500, "2,500", "Rs 2,500", "$12.50", "AED 40" -> a number (the currency sign is ignored). */
+export function toAmount(v: unknown): number {
   if (typeof v === "number") return v;
-  const cleaned = String(v ?? "").replace(/rs\.?|,|\s/gi, "");
+  const cleaned = String(v ?? "").replace(/,/g, "").replace(/[^\d.-]/g, "");
   return cleaned ? Number(cleaned) : NaN;
 }
 
-const entryKey = (e: { date: string; person: string; kind: string; amount: number; note?: string }) =>
-  [e.date, personKey(e.person), e.kind, Math.round(e.amount), norm(e.note)].join("|");
+const entryKey = (e: { date: string; person: string; kind: string; amount: number; note?: string }, c: Currency) =>
+  [e.date, personKey(e.person), e.kind, roundAmount(e.amount, c), norm(e.note)].join("|");
 
 /**
  * Validates every row with the same rules as a normal entry and marks rows that are already in the ledger.
+ * Amounts are taken to be in the ledger's currency and rounded to its smallest unit.
  * Duplicates are counted, so two identical rows in the sheet against one in the ledger leave one to import.
  */
-export function previewRows(values: unknown[][], existing: Entry[]): { rows: ImportRow[]; error?: string } {
+export function previewRows(values: unknown[][], existing: Entry[], currency: Currency = currencyOf()): { rows: ImportRow[]; error?: string } {
   const headerIndex = values.findIndex(r => Array.isArray(r) && r.some(c => norm(c)));
   if (headerIndex < 0) return { rows: [], error: "That sheet is empty." };
   const cols = findColumns(values[headerIndex]);
@@ -120,7 +124,7 @@ export function previewRows(values: unknown[][], existing: Entry[]): { rows: Imp
   if (dataRows.length > MAX_IMPORT_ROWS) return { rows: [], error: `That sheet has ${dataRows.length} rows. Import up to ${MAX_IMPORT_ROWS} at a time.` };
 
   const inLedger = new Map<string, number>();
-  for (const e of existing) inLedger.set(entryKey(e), (inLedger.get(entryKey(e)) || 0) + 1);
+  for (const e of existing) inLedger.set(entryKey(e, currency), (inLedger.get(entryKey(e, currency)) || 0) + 1);
 
   const rows: ImportRow[] = [];
   data.forEach((r, i) => {
@@ -132,9 +136,9 @@ export function previewRows(values: unknown[][], existing: Entry[]): { rows: Imp
     if (typeof kind === "object") return void rows.push({ line, error: kind.error });
     const date = toIsoDate(cell("date"));
     if (!date) return void rows.push({ line, error: `"${String(cell("date") ?? "")}" isn't a date. Use YYYY-MM-DD or DD/MM/YYYY.` });
-    const { value, error } = validateEntry({ person: cell("person"), amount: toAmount(cell("amount")), kind, note: cell("note"), date });
+    const { value, error } = validateEntry({ person: cell("person"), amount: toAmount(cell("amount")), kind, note: cell("note"), date }, currency);
     if (error || !value) return void rows.push({ line, error });
-    const key = entryKey(value);
+    const key = entryKey(value, currency);
     const seen = inLedger.get(key) || 0;
     if (seen > 0) {
       inLedger.set(key, seen - 1);

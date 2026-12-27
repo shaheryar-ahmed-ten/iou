@@ -119,6 +119,16 @@ How it works is described in [docs/google-sheets-import.md](docs/google-sheets-i
 - 10 wrong passwords lock a username for 15 minutes. Each user gets 100 voice/AI requests per hour.
 - Google sign-in uses OpenID Connect via the [`openid-client`](https://github.com/panva/openid-client) library: state + nonce + PKCE, with the ID token validated (issuer, audience, expiry, nonce). These values are carried in a signed 10-minute cookie (`ledger_oauth`, path `/api/oauth`). Accounts are linked by Google's permanent user ID (`sub`), never by email.
 
+## Currency
+
+Each ledger has one currency, picked on the sign-up page (password or Google). Every entry is recorded in it.
+
+- **Choosing:** the sign-up form pre-selects a likely currency from the browser's time zone and language. Accounts made with "Continue with Google" from the login page are asked once, before their first entry.
+- **Decimals follow the currency:** PKR, INR, BDT, LKR, NPR and JPY use whole numbers; USD, EUR, GBP, AED and others keep cents; KWD, OMR and BHD keep three decimals. Amounts are rounded the same way everywhere: forms, voice entry, the AI, the Sheets import and the server.
+- **Changing it:** possible in Settings while the ledger is empty. Once there are entries it's locked, so amounts in two currencies are never added together. Nothing is ever converted.
+- **Older accounts** (made before currencies existed) are treated as Pakistani rupees, as before.
+- The list of currencies, their decimals and formatting live in `shared/currency.ts`.
+
 ## How balances work
 
 | Entry | Effect |

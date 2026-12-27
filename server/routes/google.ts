@@ -2,6 +2,7 @@
 // Google Drive access is asked for separately from sign-in (GET /api/oauth/google/start?mode=drive).
 import crypto from "node:crypto";
 import { Router, type Response } from "express";
+import { currencyOf } from "../../shared/currency";
 import { personKey } from "../../shared/ledger";
 import type { Entry, ImportPreview } from "../../shared/types";
 import { decryptSecret } from "../lib/auth";
@@ -9,6 +10,7 @@ import { getProvider } from "../lib/oauth";
 import { GoogleApiError, previewRows, readFirstSheet } from "../lib/sheets";
 import { deleteDriveToken, getDriveToken, listEntries, saveEntry } from "../lib/store";
 import { me, requireUser } from "../middleware";
+import { NO_CURRENCY } from "./entries";
 
 const router = Router();
 router.use(["/google", "/import/sheets"], requireUser);
@@ -61,13 +63,16 @@ router.get("/google/picker-config", async (req, res) => {
 
 router.post("/import/sheets/preview", async (req, res) => {
   const uid = me(req).id;
+  // 400, not 409: the import panel reads 409 as "allow Google Drive access".
+  if (!me(req).currency) return void res.status(400).json(NO_CURRENCY);
   const fileId = req.body?.fileId;
   if (!validFileId(fileId)) return void res.status(400).json({ error: "Pick a spreadsheet first." });
   const accessToken = await driveAccess(uid);
   if (!accessToken) return needAccess(res);
   try {
     const sheet = await readFirstSheet(fileId, accessToken);
-    const { rows, error } = previewRows(sheet.values, await listEntries(uid));
+    // Amounts in the sheet are taken to be in the ledger's currency.
+    const { rows, error } = previewRows(sheet.values, await listEntries(uid), currencyOf(me(req).currency));
     if (error) return void res.status(400).json({ error });
     const preview: ImportPreview = { title: sheet.title, sheetName: sheet.sheetName, rows };
     res.json(preview);
@@ -80,6 +85,8 @@ router.post("/import/sheets/preview", async (req, res) => {
 // nothing the browser sends is trusted except which row numbers to include.
 router.post("/import/sheets/commit", async (req, res) => {
   const uid = me(req).id;
+  const code = me(req).currency;
+  if (!code) return void res.status(400).json(NO_CURRENCY);
   const fileId = req.body?.fileId;
   const lines = new Set((Array.isArray(req.body?.lines) ? req.body.lines : []).map(Number).filter(Number.isInteger));
   if (!validFileId(fileId)) return void res.status(400).json({ error: "Pick a spreadsheet first." });
@@ -89,7 +96,7 @@ router.post("/import/sheets/commit", async (req, res) => {
   try {
     const sheet = await readFirstSheet(fileId, accessToken);
     const existing = await listEntries(uid);
-    const { rows, error } = previewRows(sheet.values, existing);
+    const { rows, error } = previewRows(sheet.values, existing, currencyOf(code));
     if (error) return void res.status(400).json({ error });
 
     // Reuse the spelling already on file for each person ("bilal" -> "Bilal"), as when adding by hand.
@@ -99,7 +106,7 @@ router.post("/import/sheets/commit", async (req, res) => {
       if (!lines.has(row.line) || !row.entry || row.duplicate) continue;
       const person = names.get(personKey(row.entry.person)) || row.entry.person;
       names.set(personKey(person), person);
-      const entry: Entry = { id: crypto.randomUUID(), ...row.entry, person, createdAt: new Date().toISOString() };
+      const entry: Entry = { id: crypto.randomUUID(), ...row.entry, currency: code, person, createdAt: new Date().toISOString() };
       await saveEntry(uid, entry);
       imported++;
     }

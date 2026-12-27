@@ -3,6 +3,7 @@
 //   GROQ_API_KEY    -> https://console.groq.com/keys
 //   GEMINI_API_KEY  -> https://aistudio.google.com/apikey
 // Optional: AI_MODEL, or AI_BASE_URL + AI_API_KEY for another compatible provider.
+import { currencyOf, roundAmount, type Currency } from "../../shared/currency";
 import { isKind } from "../../shared/ledger";
 import type { Draft, Kind } from "../../shared/types";
 import { AppError } from "./errors";
@@ -26,7 +27,15 @@ export function aiConfig(): (ApiConfig & { name: string }) | null {
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
-function systemPrompt(today: string, knownPeople: string[], contacts: string[] = []): string {
+/** How the model should read amounts in the user's currency. */
+function amountRule(c: Currency): string {
+  const unit = `${c.name} (${c.code})`;
+  const precision = c.decimals ? `a number with up to ${c.decimals} decimals ("12.50", "12 dollars 50 cents" = 12.5)` : "a whole number";
+  // Words like lakh, hazaar and sau come up whatever the currency.
+  return `amount in ${unit}, ${precision}. The user's whole ledger is in ${c.code}: never convert between currencies; if another currency is named, still give the number said. ("2k" = 2000, "1.5 lakh" = 150000, "dhai hazaar" = 2500, "sawa sau" = 125)`;
+}
+
+function systemPrompt(today: string, knownPeople: string[], contacts: string[] = [], currency: Currency = currencyOf()): string {
   const [y, m, d] = today.split("-").map(Number);
   const weekday = DAY_NAMES[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
   return `You turn what a user in Karachi says about money between them and friends into ledger entries.
@@ -41,7 +50,7 @@ Each entry has:
 - person: the other person's name, Title Case.${contacts.length ? `
   FIRST choice: if it sounds like one of the user's saved contacts, use that contact's exact full name: ${contacts.join(", ")}` : ""}
   ${contacts.length ? "Otherwise, if" : "If"} it sounds like one of these existing ledger names, use that exact spelling: ${knownPeople.length ? knownPeople.join(", ") : "(none yet)"}
-- amount: whole number of Pakistani rupees ("2k" = 2000, "1.5 lakh" = 150000, "dhai hazaar" = 2500, "sawa sau" = 125)
+- amount: ${amountRule(currency)}
 - date: YYYY-MM-DD. Today is ${today} (${weekday}). "yesterday"/"kal" (past tense) = the day before today. Use today if no date is said.
 - note: short reason in English, lowercase, e.g. "ground booking", "lunch" ("" if none)
 
@@ -101,10 +110,10 @@ async function chat(cfg: ApiConfig, messages: Message[], retried = false): Promi
 export interface AiDraft { kind: Kind | null; person: string; amount: number | null; date: string; note: string }
 
 /** The model's reply is untrusted: keep only well-formed fields, drop the rest. */
-export function sanitize(raw: any, today: string): AiDraft[] {
+export function sanitize(raw: any, today: string, currency: Currency = currencyOf()): AiDraft[] {
   const list: any[] = Array.isArray(raw?.entries) ? raw.entries : [];
   return list.slice(0, 20).map(e => {
-    const n = Math.round(Number(e?.amount));
+    const n = roundAmount(Number(e?.amount), currency);
     return {
       kind: isKind(e?.kind) ? e.kind : null,
       person: typeof e?.person === "string" ? e.person.trim().replace(/\s+/g, " ").slice(0, 60) : "",
@@ -115,16 +124,16 @@ export function sanitize(raw: any, today: string): AiDraft[] {
   });
 }
 
-export async function aiParse(opts: { text: string; today: string; knownPeople: string[]; contacts?: string[]; drafts: Partial<Draft>[] | null; alternatives?: string[] }): Promise<AiDraft[]> {
+export async function aiParse(opts: { text: string; today: string; knownPeople: string[]; contacts?: string[]; drafts: Partial<Draft>[] | null; alternatives?: string[]; currency?: Currency }): Promise<AiDraft[]> {
   const cfg = aiConfig();
   if (!cfg) throw new AppError("AI isn't set up.", "not_configured");
-  const { text, today, knownPeople, contacts = [], drafts, alternatives = [] } = opts;
-  const messages: Message[] = [{ role: "system", content: systemPrompt(today, knownPeople, contacts) }];
+  const { text, today, knownPeople, contacts = [], drafts, alternatives = [], currency = currencyOf() } = opts;
+  const messages: Message[] = [{ role: "system", content: systemPrompt(today, knownPeople, contacts, currency) }];
   if (drafts) messages.push({ role: "system", content: correctionPrompt(drafts) });
   const others = alternatives.filter(a => a && a !== text);
   messages.push({
     role: "user",
     content: others.length ? `Speech recognition's best guess: ${text}\nOther guesses for the same speech:\n${others.map(a => `- ${a}`).join("\n")}` : text,
   });
-  return sanitize(await chat(cfg, messages), today);
+  return sanitize(await chat(cfg, messages), today, currency);
 }

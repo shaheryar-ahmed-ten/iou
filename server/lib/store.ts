@@ -103,6 +103,9 @@ export interface User {
   sessionVersion: number;
   createdAt: string;
   via?: string;
+  // The ledger's currency (ISO code). null = not chosen yet (made by "Continue with Google" on the login
+  // page); missing = account made before currencies existed, kept in rupees.
+  currency?: string | null;
 }
 
 const USERS = "users"; // field: lowercase username -> JSON user record
@@ -114,6 +117,11 @@ export async function findUser(username: string): Promise<User | null> {
 /** Creates the user only if the name is free. Returns false when it's taken. */
 export async function createUser(user: User): Promise<boolean> {
   return kv.hsetnx(USERS, user.username.toLowerCase(), JSON.stringify(user));
+}
+
+/** Saves changes to an existing user. */
+export async function saveUser(user: User) {
+  await kv.hset(USERS, user.username.toLowerCase(), JSON.stringify(user));
 }
 
 // ---- per-user ledger ----

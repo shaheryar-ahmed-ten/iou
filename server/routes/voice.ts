@@ -1,6 +1,7 @@
 // AI understanding of sentences (/parse) and Whisper speech-to-text (/transcribe).
 import { Router } from "express";
 import multer from "multer";
+import { currencyOf } from "../../shared/currency";
 import { aiConfig, aiParse } from "../lib/ai";
 import { AppError } from "../lib/errors";
 import { getContacts, getDictionary, useAiBudget } from "../lib/store";
@@ -51,6 +52,7 @@ router.post("/parse", async (req, res) => {
       contacts,
       drafts: Array.isArray(b.drafts) ? b.drafts.slice(0, 20) : null,
       alternatives,
+      currency: currencyOf(me(req).currency),
     });
     res.json({ entries });
   } catch (e) {
