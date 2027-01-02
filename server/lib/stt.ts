@@ -1,4 +1,4 @@
-// Speech-to-text with Whisper. Uses Groq's free tier by default (same GROQ_API_KEY as the AI parser).
+// Speech-to-text with Whisper. Uses Groq by default (same GROQ_API_KEY as the AI parser).
 // Any OpenAI-compatible /audio/transcriptions API works with STT_BASE_URL + STT_API_KEY (+ STT_MODEL).
 import { AppError } from "./errors";
 import { cachedModel, isModelMissing, replacementModel, type ApiConfig } from "./models";

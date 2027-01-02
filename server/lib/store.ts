@@ -156,7 +156,7 @@ export async function setDictionary(uid: string, pairs: WordPair[]): Promise<Wor
 }
 
 // ---- Google contacts: names (to recognise who the user means) and phone numbers (WhatsApp links) ----
-// Refreshed each time the user signs in with Google (or presses "Sync contacts"). No token is kept.
+// Refreshed when the user chooses "Sync contacts" in Settings. No token is kept.
 export interface ContactList { contacts: Contact[]; syncedAt: string }
 const contactsKey = (uid: string) => `u:${uid}:contacts`;
 

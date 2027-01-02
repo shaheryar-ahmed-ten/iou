@@ -1,4 +1,4 @@
-// Reads the user's Google contacts (People API, contacts.readonly) right after a Google sign-in.
+// Reads the user's Google contacts (People API, contacts.readonly) when they choose Sync in Settings.
 // Keeps only names, nicknames and phone numbers: names to recognise who the user is talking about,
 // phone numbers for "Send on WhatsApp" links. The access token is used once and not stored.
 import type { Contact } from "../../shared/types";

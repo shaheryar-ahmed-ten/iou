@@ -77,7 +77,7 @@ function providerConfig(key: string): Promise<Configuration> {
   return config;
 }
 
-/** Read-only access to the user's Google contacts: asked for with sign-in, to recognise names and offer WhatsApp links. */
+/** Read-only access to Google contacts, requested when the user chooses Sync in Settings. */
 export const CONTACTS_SCOPE = "https://www.googleapis.com/auth/contacts.readonly";
 
 /** Google's "only the specific Drive files you use with this app" permission (per-file, non-sensitive). */

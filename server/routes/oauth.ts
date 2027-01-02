@@ -17,18 +17,14 @@ const withError = (page: string, msg: string) => `/${page}?error=${encodeURIComp
 // Drive access, contact syncing and connecting Google all start on the Settings page, so they return there.
 const errorPage = (mode?: OAuthState["mode"]) => (mode === "signup" ? "signup" : mode === "drive" || mode === "contacts" || mode === "link" ? "settings" : "login");
 
-// Extra Google permissions asked for, per mode. Signing in also asks to read contacts (names and
-// phone numbers); the user can untick it on Google's screen and still sign in.
+// Extra Google permissions are requested only when the user starts the matching feature in Settings.
 const WITH_CONTACTS: ExtraAccess = { scopes: [CONTACTS_SCOPE], params: { include_granted_scopes: "true" } };
 const EXTRA_ACCESS: Partial<Record<OAuthState["mode"], ExtraAccess>> = {
-  login: WITH_CONTACTS,
-  signup: WITH_CONTACTS,
-  link: WITH_CONTACTS,
   contacts: WITH_CONTACTS,
   drive: { scopes: [DRIVE_FILE_SCOPE], params: { include_granted_scopes: "true" } },
 };
 
-/** Copies the user's contacts if they allowed it. Never blocks sign-in: a failure only logs. */
+/** Copies contacts after explicit contacts authorization. A sync failure is reported to Settings. */
 async function syncContacts(uid: string, grant: { accessToken: string; scopes: string[] }): Promise<number | null> {
   if (!grant.scopes.includes(CONTACTS_SCOPE)) return null;
   try {
@@ -155,13 +151,11 @@ router.get("/oauth/:provider/callback", async (req: Request<{ provider: string }
       return goTo(res, withError("settings", `That ${p.name} account is already used by another IOU account.`));
     }
     if (!linked) await linkIdentity(provider, prof.sub, user.username);
-    await syncContacts(user.id, prof.grant);
     return goTo(res, `/settings?connected=${provider}`);
   }
 
   // Returning user.
   if (linked) {
-    await syncContacts(linked.id, prof.grant);
     await startSession(res, linked);
     return goTo(res, "/");
   }
@@ -182,7 +176,6 @@ router.get("/oauth/:provider/callback", async (req: Request<{ provider: string }
     const winner = await findIdentity(provider, prof.sub); // someone finished the same sign-in a moment earlier
     if (winner) { await startSession(res, winner); return goTo(res, "/"); }
   }
-  await syncContacts(user.id, prof.grant);
   await startSession(res, user);
   goTo(res, "/?welcome=1");
 });

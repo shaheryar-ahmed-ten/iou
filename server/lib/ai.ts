@@ -1,4 +1,4 @@
-// Turns a sentence (or a correction) into ledger drafts with a free-tier LLM.
+// Turns a sentence (or a correction) into ledger drafts with an API-compatible LLM.
 // Any OpenAI-compatible chat API works. Set ONE of these:
 //   GROQ_API_KEY    -> https://console.groq.com/keys
 //   GEMINI_API_KEY  -> https://aistudio.google.com/apikey

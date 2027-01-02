@@ -32,8 +32,8 @@ The app uses two models, both on Groq (`GROQ_API_KEY`).
 
 | Job | Model | Code | When it runs |
 |---|---|---|---|
-| Speech → text | `whisper-large-v3-turbo` (`STT_MODEL`) | `server/lib/stt.ts` | The user taps the mic. The browser records the sentence (`client/src/recorder.ts`) and the server sends the audio to Whisper. Contact names and the user's word list go along as hints, so names are spelled right. |
-| Text → entries | `openai/gpt-oss-120b` (`AI_MODEL`) | `server/lib/ai.ts` | The user presses Next. The sentence goes to the model with the user's saved contacts and the names already in their ledger. The model returns entries as JSON, and the server keeps only well-formed fields. |
+| Speech → text | `STT_MODEL` or Groq's `whisper-large-v3-turbo` default | `server/lib/stt.ts` | The user taps the mic. The browser records the sentence (`client/src/recorder.ts`) and the server sends the audio to Whisper with ledger names and saved word-list terms as hints. |
+| Text → entries | `AI_MODEL` or Groq's `llama-3.3-70b-versatile` default | `server/lib/ai.ts` | The user presses Next. The sentence goes to the model with ledger names and only Google contact names that match words in the sentence. The model returns entries as JSON, and the server keeps only well-formed fields. |
 
 ### Fallbacks
 
@@ -111,7 +111,7 @@ To the app, local Docker looks exactly like Upstash, and only the URL and token 
 All Google access is set up in Google Cloud project `lena-dena-ledger`.
 
 - **Sign-in** uses `openid-client` with PKCE and a state cookie (`server/lib/oauth.ts`, `server/routes/oauth.ts`). See `docs/oauth-google-signin.md`.
-- **Contacts** come from the People API with the read-only `contacts.readonly` scope (`server/lib/contacts.ts`). Only names, nicknames and up to three phone numbers are kept. They are synced at sign-in or from Settings, and no long-term Google access is stored. Contact sync never blocks sign-in.
+- **Contacts** come from the People API with the read-only `contacts.readonly` scope (`server/lib/contacts.ts`). Only names, nicknames and up to three phone numbers are kept. Access is requested when the user chooses Sync in Settings; no long-term Google access is stored.
 - **Sheets import** uses `drive.file` access, which covers only files the user picks in Google's picker. See `docs/google-sheets-import.md`.
 
 ## WhatsApp

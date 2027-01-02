@@ -41,7 +41,7 @@ export default function HomePage() {
         <h2 id="google-h">How IOU uses your Google account</h2>
         <ul>
           <li><b>Sign in with Google:</b> your name and email are used to create your account.</li>
-          <li><b>Google Contacts (optional):</b> if you allow it, IOU keeps your contacts' names and phone numbers so it can recognise the people you mention and open WhatsApp with the right person. You can untick it when you sign in, and remove the saved contacts at any time in Settings.</li>
+          <li><b>Google Contacts (optional):</b> connect them from Settings to match names and open WhatsApp with the right person. Google sign-in works without contact access, and you can remove saved contacts at any time in Settings.</li>
           <li><b>Google Drive (optional):</b> only the single spreadsheet you pick, and only when you import it.</li>
         </ul>
         <p className="sub">Nothing is sold or used for ads. Read the full <Link to="/privacy">privacy policy</Link>.</p>
